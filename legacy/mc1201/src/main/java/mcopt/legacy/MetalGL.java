@@ -354,6 +354,24 @@ public final class MetalGL {
 		}
 	};
 
+	private static final java.lang.foreign.MemorySegment VL_ERR = java.lang.foreign.Arena.global().allocate(1024);
+
+	/** mcvl.m for the 1.20.1 light shafts (Shade1201): onto the current draw target's colour, with its depth; outside any pass. */
+	static final mcopt.metal.shade.vl.ShadeVl.Native VL = (params, bytes, vw, vh, lw, lh, flags) -> {
+		ensureFrame();
+		long cm = mtl(colorOf(drawFbo)), dm = mtl(depthOf(drawFbo));
+		if (cm == 0 || dm == 0) return 0;
+		endPass();
+		int r = Mm.vlRender(ctx, cm, dm, params, bytes, vw, vh, lw, lh, flags, VL_ERR);
+		if (r != 0) LOG.error("[Metal Shaders] the light shafts failed, off from now on: {}", VL_ERR.getString(0));
+		return r;
+	};
+
+	/** 0 on success: the light shafts' passes from source (MSL). */
+	static int vlInit(java.lang.foreign.Arena a, String source, java.lang.foreign.MemorySegment err) {
+		return Mm.vlInit(ctx, Mm.cstr(a, source), err);
+	}
+
 	/** 0 on success: the clouds' passes from source (MSL). */
 	static int cloudsInit(java.lang.foreign.Arena a, String source, java.lang.foreign.MemorySegment err) {
 		return Mm.cloudsInit(ctx, Mm.cstr(a, source), err);

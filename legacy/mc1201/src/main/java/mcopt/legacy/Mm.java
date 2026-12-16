@@ -35,7 +35,7 @@ final class Mm {
 	private static final MethodHandle INIT, DEVICE_NAME, SET_VSYNC, RELEASE, BUFFER_NEW, BUFFER_CONTENTS, TEXTURE_NEW, SAMPLER_NEW,
 		DEPTH_STATE_NEW, LIBRARY_NEW, FUNCTION, PIPELINE_NEW, BEGIN_FRAME, PASS_BEGIN, PASS_END, SET_STATE, SET_BYTES, SET_BUF,
 		SET_TEX, DRAW_INDEXED, COPY_BUF_TO_TEX, COPY_TEX, COPY_TEX_TO_BUF, FLUSH_WAIT, PRESENT,
-		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER, WATER_INIT, WATER_PARAMS, WATER_CAPTURE, CLOUDS_INIT, CLOUDS_SIZE, CLOUDS_RENDER, LOOK;
+		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER, WATER_INIT, WATER_PARAMS, WATER_CAPTURE, CLOUDS_INIT, CLOUDS_SIZE, CLOUDS_RENDER, LOOK, VL_INIT, VL_RENDER;
 
 	static {
 		Path lib = extract();
@@ -83,6 +83,9 @@ final class Mm {
 		CLOUDS_SIZE = h(linker, lookup, "mm_clouds_size", JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT);
 		CLOUDS_RENDER = v(linker, lookup, "mm_clouds_render", JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_INT);
 		LOOK = h(linker, lookup, "mm_look", JAVA_LONG, JAVA_LONG);
+		VL_INIT = h(linker, lookup, "mm_vl_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
+		VL_RENDER = h(linker, lookup, "mm_vl_render", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT,
+			JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_INT);
 		WATER_PARAMS = v(linker, lookup, "mm_water_params", JAVA_LONG, JAVA_LONG);
 		WATER_CAPTURE = v(linker, lookup, "mm_water_capture", JAVA_LONG, JAVA_LONG, JAVA_LONG);
 		SHADOW_RENDER = v(linker, lookup, "mm_shadow_render", JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_FLOAT, JAVA_FLOAT);
@@ -387,6 +390,24 @@ final class Mm {
 	static int cloudsInit(long ctx, long source, MemorySegment err) {
 		try {
 			return (int) CLOUDS_INIT.invokeExact(ctx, source, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** 0 on success. source: the light shafts' MSL (a C string). */
+	static int vlInit(long ctx, long source, MemorySegment err) {
+		try {
+			return (int) VL_INIT.invokeExact(ctx, source, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** 0, or -1 with err. */
+	static int vlRender(long ctx, long color, long depth, long params, int bytes, int vw, int vh, int lw, int lh, int flags, MemorySegment err) {
+		try {
+			return (int) VL_RENDER.invokeExact(ctx, color, depth, params, bytes, vw, vh, lw, lh, flags, err.address(), (int) err.byteSize());
 		} catch (Throwable t) {
 			throw fail(t);
 		}

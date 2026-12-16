@@ -14,7 +14,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
- * 1.20.1 stand-in for the 26.x ShadeFrame: only the fields the shared cloud code reads (CloudParams.pack), filled each
+ * 1.20.1 stand-in for the 26.x ShadeFrame: only the fields the shared cloud code (CloudParams.pack) and the light shafts'
+ * port (mcopt.metal.shade.vl.ShadeVl) read, filled each
  * frame from LegacyFrame (cloudFrame), which packs the GPU's struct ShadeFrame itself. Matrices in the 26.x clip space
  * (reversed z), camera-relative world.
  */
@@ -25,9 +26,18 @@ public final class ShadeFrame {
 	public double cameraX, cameraY, cameraZ;
 	/** No TAA on 1.20.1 yet: no jitter. */
 	public float jitterX, jitterY, prevJitterX, prevJitterY, mie = 1f, rain, thunder;
+	/** 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise; seconds of game and real time (the water's clock). */
+	public float dayTime, gameTimeSeconds, waterTime;
+	public int eyeSkyLight = 15, waterSkyLight = 15;
+	public boolean underwater;
 
 	/** The rain the sky shows (26.x: less over dry biomes; 1.20.1 has no such relief yet). */
 	public float skyRain() {
 		return this.rain;
+	}
+
+	/** The rain's fog (26.x: x mcopt.shade.look.rainFog, 1, and 0.6). */
+	public float rainFogAmount() {
+		return this.rain * 0.6f;
 	}
 }

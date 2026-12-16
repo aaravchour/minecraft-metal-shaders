@@ -127,6 +127,13 @@ public final class LegacyFrame {
 		f.mie = this.mie;
 		f.rain = this.rain;
 		f.thunder = this.thunder;
+		// the 26.x dayTime: 0 at noon (sunAngle 0), a quarter turn per quarter day
+		f.dayTime = (float) (((this.sunAngle / (2.0 * Math.PI)) % 1.0 + 1.0) % 1.0);
+		f.gameTimeSeconds = this.gameTimeSeconds;
+		f.waterTime = this.gameTimeSeconds;
+		f.eyeSkyLight = this.eyeSkyLight;
+		f.waterSkyLight = this.eyeSkyLight;
+		f.underwater = this.fogType == FOG_WATER;
 	}
 
 	/** Unit world direction toward the light that shades and shadows this frame: the sun, or the moon at night. */

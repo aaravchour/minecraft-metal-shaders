@@ -5,13 +5,15 @@ GpuBackend seam, so this port sits under the game's OpenGL calls instead.
 
 **Status: milestone 5 of 8 (see PORT_PLAN.md).** The game renders through Metal, and the overworld uses the 26.x lighting:
 sunlight and skylight from face normals, warm torchlight, the sun's (or moon's) two-cascade shadow map cast by terrain
-(blocks, leaves and plants), mobs, players, block entities and dropped items lit the same way, the 26.x volumetric clouds (the weather of the day, wind, sunset light, their shadows on the ground), the 26.x water (waves, Fresnel sky reflection,
+(blocks, leaves and plants), mobs, players, block entities and dropped items lit the same way, the 26.x volumetric clouds (the weather of the day, wind, sunset light, their shadows on the ground), the 26.x light shafts (sun and moon rays through trees, ledges and
+cloud gaps, the low mist, crepuscular rays around the sun), the 26.x water (waves, Fresnel sky reflection,
 refraction and depth absorption of what is below, foam, caustics, the sun's glint, the view from under water), the physical
 sky with its sun disc, aerial haze and fog, eye-adapted exposure and the 26.x tone curve. Not yet ported: the water's
 screen-space reflections (it mirrors the sky only), shadows cast by entities and translucent blocks, moon and stars, particles
-(vanilla light), clouds drawn over terrain when flying among them, and the 26.x volumetric light. The Nether
+(vanilla light), clouds drawn over terrain when flying among them, and the light shafts' 26.x HDR extras (the forest air and
+sky mist). The Nether
 and End keep vanilla's look, as do the first-person hand and the GUI. Turn the shading off with `-Dmcopt.shade=false`, or
-only the shadows with `-Dmcopt.shade.shadows=false` (`-Dmcopt.shade.shadowRes` sets the map size, default 2048), or the water with `-Dmcopt.shade.water=false`, or the clouds with `-Dmcopt.shade.clouds=false`.
+only the shadows with `-Dmcopt.shade.shadows=false` (`-Dmcopt.shade.shadowRes` sets the map size, default 2048), or the water with `-Dmcopt.shade.water=false`, or the clouds with `-Dmcopt.shade.clouds=false`, or the light shafts with `-Dmcopt.shade.vl=false`.
 
 ## Install
 

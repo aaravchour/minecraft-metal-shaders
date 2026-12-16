@@ -86,6 +86,11 @@ typedef struct {
 	id<MTLTexture> cloudScreen, cloudShadow;
 	int cloudsValid;
 	id<MTLBuffer> looks[MM_FRAMES];
+	// the 26.x M2 globals the shared passes bind (mc_shade_set_m2): this frame's ShadeLook above and a zero ShadeGpu
+	id<MTLBuffer> gpuZero;
+	// the 26.x volumetric light (mm_vl_*, mcvl.m, its LDR path) and the reversed depth it reads (mm_vl_render)
+	void *vl;
+	id<MTLTexture> vlDepth;
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -395,6 +400,11 @@ void *mc_clouds_new(Ctx *ctx, const char *source, char *err, int errCap);
 int mc_clouds_size(void *s, Ctx *ctx, int hw, int hh, int mw, int mh, int dw, int dh);
 void mc_clouds_render(Enc *enc, void *s, const void *params, int bytes, int flags);
 void mc_clouds_outputs(void *s, id<MTLTexture> *out);
+// mcshade.m (M2 globals) and mcvl.m (its VlState as an opaque pointer here)
+void mc_shade_set_m2(Ctx *ctx, id<MTLBuffer> look, uint64_t lookOff, id<MTLBuffer> gpu);
+void *mc_vl_new(Ctx *ctx, const char *source, int flags, char *err, int errCap);
+int mc_vl_render(Enc *enc, void *s, id<MTLTexture> color, id<MTLTexture> depth, const void *params, int paramBytes, int vlWidth,
+	int vlHeight, int liveW, int liveH, int flags, char *err, int errCap);
 
 static id<MTLTexture> newTex(id<MTLDevice> dev, MTLPixelFormat f, NSUInteger w, NSUInteger h, MTLTextureUsage usage);
 
@@ -414,6 +424,8 @@ int mm_shade_init(MM *c, const char *lutSource, const char *skySource, char *err
 			if (!c->looks[i]) c->looks[i] = [c->mc->device newBufferWithLength:SHADE_LOOK_SIZE options:MTLResourceStorageModeShared]; // zero: no clouds
 		}
 		if (!c->dummyColor) c->dummyColor = newTex(c->mc->device, MTLPixelFormatRGBA8Unorm, 1, 1, MTLTextureUsageShaderRead);
+		if (!c->gpuZero) c->gpuZero = [c->mc->device newBufferWithLength:512 options:MTLResourceStorageModeShared]; // struct ShadeGpu
+		mc_shade_set_m2(c->mc, c->looks[c->shadeSlot], 0, c->gpuZero);
 		NSError *e = nil;
 		MTLCompileOptions *o = [[MTLCompileOptions new] autorelease];
 		o.languageVersion = MTLLanguageVersion3_0;
@@ -442,6 +454,7 @@ void *mm_shade_frame(MM *c) {
 	c->waterValid = 0; // last frame's copies are stale
 	c->cloudsValid = 0;
 	memset(c->looks[c->shadeSlot].contents, 0, SHADE_LOOK_SIZE);
+	mc_shade_set_m2(c->mc, c->looks[c->shadeSlot], 0, c->gpuZero); // bound at 17 (and ShadeGpu 18, ShadeResources 19) from now on
 	id<MTLBuffer> b = c->shadeFrames[c->shadeSlot];
 	if (c->shadowMap) mc_shade_set(b, 0, c->shadowMap, c->shadowCompare);
 	else mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
@@ -497,6 +510,31 @@ void mm_shade_sky(MM *c) {
 	mc_shade_bind_render(r);
 	bindClouds(c, r);
 	[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+}
+
+// ---- the 26.x volumetric light (mcvl.m, M1's LDR composite) -----------------------------------------------------------------
+// source: the 26.x prelude + vl.metal. 0 on success.
+int mm_vl_init(MM *c, const char *source, char *err, int errLen) {
+	if (!c->shade || !c->flipPso) {
+		snprintf(err, (size_t) errLen, "needs the shading and the depth flip (mm_water_init)");
+		return -1;
+	}
+	c->vl = mc_vl_new(c->mc, source, 0, err, errLen);
+	return c->vl ? 0 : -1;
+}
+
+static void flipDepth(MM *c, id<MTLTexture> depth, id<MTLTexture> *into, NSString *label);
+
+// One frame of light shafts onto colorTex (the world's RGBA8 target, read and written in place) from depthTex (its GL depth,
+// flipped here to the 26.x reversed depth); params: VlParams. Between passes. 0, or -1 with err.
+int mm_vl_render(MM *c, void *colorTex, void *depthTex, const void *params, int bytes, int vw, int vh, int lw, int lh, int flags, char *err,
+	int errLen) {
+	id<MTLTexture> color = (id<MTLTexture>) colorTex, depth = (id<MTLTexture>) depthTex;
+	if (!c->vl || !color || !depth || depth.pixelFormat != MTLPixelFormatDepth32Float) return 0;
+	@autoreleasepool {
+		flipDepth(c, depth, &c->vlDepth, @"mcopt vl: depth (reversed)");
+		return mc_vl_render(c->enc, c->vl, color, c->vlDepth, params, bytes, vw, vh, lw, lh, flags, err, errLen);
+	}
 }
 
 // ---- the 26.x volumetric clouds (mcclouds.m) --------------------------------------------------------------------------------
@@ -695,27 +733,33 @@ void mm_water_capture(MM *c, void *colorTex, void *depthTex) {
 			c->sceneCopy = newTex(dev, color.pixelFormat, color.width, color.height, MTLTextureUsageShaderRead);
 			c->sceneCopy.label = @"mcopt water: scene copy";
 		}
-		if (!c->depthCopy || c->depthCopy.width != depth.width || c->depthCopy.height != depth.height) {
-			[c->depthCopy release];
-			c->depthCopy = newTex(dev, MTLPixelFormatDepth32Float, depth.width, depth.height, MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
-			c->depthCopy.label = @"mcopt water: depth copy (reversed)";
-		}
 		id<MTLCommandBuffer> cb = mc_frame_cmd(c->enc);
 		id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
 		b.label = @"mcopt water: scene copy";
 		[b copyFromTexture:color toTexture:c->sceneCopy];
 		[b endEncoding];
-		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-		rp.depthAttachment.texture = c->depthCopy;
-		rp.depthAttachment.loadAction = MTLLoadActionDontCare;
-		rp.depthAttachment.storeAction = MTLStoreActionStore;
-		id<MTLRenderCommandEncoder> r = [cb renderCommandEncoderWithDescriptor:rp];
-		r.label = @"mcopt water: depth copy";
-		[r setRenderPipelineState:c->flipPso];
-		[r setDepthStencilState:c->depthAlways];
-		[r setFragmentTexture:depth atIndex:0];
-		[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-		[r endEncoding];
+		flipDepth(c, depth, &c->depthCopy, @"mcopt water: depth copy (reversed)");
 		c->waterValid = 1;
 	}
+}
+
+// *into (made or remade to depth's size) = 1 - depth: GL's forward depth as the 26.x shaders read it. On the frame's command buffer.
+static void flipDepth(MM *c, id<MTLTexture> depth, id<MTLTexture> *into, NSString *label) {
+	if (!*into || (*into).width != depth.width || (*into).height != depth.height) {
+		[*into release];
+		*into = newTex(c->mc->device, MTLPixelFormatDepth32Float, depth.width, depth.height, MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
+		(*into).label = label;
+	}
+	id<MTLCommandBuffer> cb = mc_frame_cmd(c->enc);
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	rp.depthAttachment.texture = *into;
+	rp.depthAttachment.loadAction = MTLLoadActionDontCare;
+	rp.depthAttachment.storeAction = MTLStoreActionStore;
+	id<MTLRenderCommandEncoder> r = [cb renderCommandEncoderWithDescriptor:rp];
+	r.label = label;
+	[r setRenderPipelineState:c->flipPso];
+	[r setDepthStencilState:c->depthAlways];
+	[r setFragmentTexture:depth atIndex:0];
+	[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	[r endEncoding];
 }

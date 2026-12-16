@@ -22,6 +22,7 @@ import mcopt.metal.shade.LegacyFrame;
 import mcopt.metal.shade.ShadeFrame;
 import mcopt.metal.shade.ShadeLook;
 import mcopt.metal.shade.clouds.ShadeClouds;
+import mcopt.metal.shade.vl.ShadeVl;
 import net.minecraft.client.CloudStatus;
 import mcopt.metal.shade.shadow.Shadow1201;
 import net.minecraft.client.Camera;
@@ -59,8 +60,14 @@ public final class Shade1201 {
 	private static String shadeCommon, waterLibrary;
 	/** The 26.x volumetric clouds built (mm_clouds_init); cloudsOn: they drew this frame (vanilla's are off then). */
 	private static boolean clouds;
+	/** The 26.x light shafts built (mm_vl_init), and this frame's inputs for them (endLevel). */
+	private static boolean vl, vlFrame;
+	private static float vlHumidity = 0.6f;
+	private static double vlSurface = Double.NaN;
 	static volatile boolean cloudsOn;
 	private static final ShadeFrame CLOUD_FRAME = new ShadeFrame();
+	private static int CLOUD_FRAME_W = 1, CLOUD_FRAME_H = 1;
+	private static float waterSurfaceRel;
 	private static final boolean WATER = Boolean.parseBoolean(System.getProperty("mcopt.shade.water", "true"));
 	/** water.metal ShadeWaterParams, packed per frame (state.x is set natively). */
 	private static final MemorySegment WATER_PARAMS = Arena.global().allocate(176, 16);
@@ -118,8 +125,13 @@ public final class Shade1201 {
 				clouds = MetalGL.cloudsInit(a, ShadeClouds.source(), err) == 0;
 				if (!clouds) LOG.error("[Metal Shaders] the clouds didn't build, vanilla clouds: {}", err.getString(0));
 			}
-			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {}, water {}, clouds {})", shadows != null ? "on" : "off",
-				waterLibrary != null ? "on" : "off", clouds ? "on" : "off");
+			if (ShadeVl.enabled() && waterLibrary != null) { // (the depth flip it reads is the water's: mm_water_init)
+				err.setString(0, "");
+				vl = MetalGL.vlInit(a, ShadeVl.source(), err) == 0;
+				if (!vl) LOG.error("[Metal Shaders] the light shafts didn't build, none: {}", err.getString(0));
+			}
+			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {}, water {}, clouds {}, light shafts {})",
+				shadows != null ? "on" : "off", waterLibrary != null ? "on" : "off", clouds ? "on" : "off", vl ? "on (" + ShadeVl.describe() + ")" : "off");
 		} catch (Throwable t) {
 			LOG.error("[Metal Shaders] the shading didn't start, vanilla look", t);
 		}
@@ -204,7 +216,18 @@ public final class Shade1201 {
 		MetalGL.shadeLut();
 		long look = MetalGL.look();
 		boolean cloudy = clouds && overworld && look != 0 && mc.options.getCloudsType() != CloudStatus.OFF;
-		if (cloudy) f.cloudFrame(CLOUD_FRAME);
+		if (overworld) f.cloudFrame(CLOUD_FRAME);
+		CLOUD_FRAME_W = f.width;
+		CLOUD_FRAME_H = f.height;
+		// the light shafts (endLevel): not through lava, powder snow or blindness (the game's fog replaces the air there)
+		vlFrame = vl && overworld && (fluid == FogType.NONE || fluid == FogType.WATER) && !(f.fogColor[3] > 0.5f && fluid != FogType.WATER);
+		if (vlFrame) {
+			var biome = level.getBiome(camera.getBlockPosition()).value();
+			vlHumidity = ShadeVl.biomeHumidity(biome.getBaseTemperature(), biome.hasPrecipitation());
+			vlSurface = fluid == FogType.WATER ? camera.getPosition().y + waterSurfaceRel : Double.NaN;
+		} else {
+			ShadeVl.reset();
+		}
 		cloudsOn = look != 0 && ShadeClouds.update(cloudy ? CLOUD_FRAME : null, level.getDayTime(), partialTick, level.effects().getCloudHeight(), f.width,
 			f.height, MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), MetalGL.CLOUDS);
 		on = overworld;
@@ -222,11 +245,13 @@ public final class Shade1201 {
 			p.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 16 + 4L * i, FLOW[i]);
 		}
 		float surfaceY = 0f;
+		waterSurfaceRel = 0f;
 		if (fluid == FogType.WATER) { // the surface above the eye: the top of the water column the camera is in
 			BlockPos.MutableBlockPos b = camera.getBlockPosition().mutable();
 			for (int i = 0; i < 64 && level.getFluidState(b).is(FluidTags.WATER); i++) b.move(0, 1, 0);
 			b.move(0, -1, 0);
 			surfaceY = (float) (b.getY() + level.getFluidState(b).getHeight(level, b) - camera.getPosition().y);
+			waterSurfaceRel = surfaceY;
 		}
 		float[] v = {
 			0f, surfaceY, rain, 0f,       // state: x set natively, y surface above the eye, z wetness, w no baked waves
@@ -261,6 +286,10 @@ public final class Shade1201 {
 
 	/** LevelRenderer.renderLevel RETURN: what follows (the hand, the GUI) keeps vanilla's look. */
 	public static void endLevel() {
+		if (on && vlFrame) {
+			vlFrame = false;
+			if (!ShadeVl.render(CLOUD_FRAME, vlHumidity, vlSurface, CLOUD_FRAME_W, CLOUD_FRAME_H, MetalGL.VL)) ShadeVl.reset();
+		}
 		on = false;
 	}
 
