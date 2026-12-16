@@ -47,7 +47,7 @@ loom {
 
 // libmm1201.dylib (src/main/native/mm.m) is built, not committed
 def buildNative = tasks.register('buildNative', Exec) {
-	inputs.file 'src/main/native/mm.m'
+	inputs.files 'src/main/native/mm.m', fileTree('../../metal/src/main/native')
 	outputs.file 'src/main/resources/natives/libmm1201.dylib'
 	commandLine './build-native.sh'
 }

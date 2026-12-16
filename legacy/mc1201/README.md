@@ -3,7 +3,7 @@
 Minecraft 1.20.1 on Apple's Metal instead of OpenGL, for Apple Silicon Macs. A separate mod from the 26.x one: 1.20.1 has no
 GpuBackend seam, so this port sits under the game's OpenGL calls instead.
 
-**Status: first milestone.** The game starts, and menus and a world render through Metal (terrain, water, sky, clouds, fog,
+**Status: milestone 2 of 8 (see PORT_PLAN.md).** The game starts, and menus and a world render through Metal (terrain, water, sky, clouds, fog,
 GUI, text). None of the 26.x looks (water, clouds, volumetric light, black hole, ...) are ported yet; this is the renderer
 underneath them.
 
