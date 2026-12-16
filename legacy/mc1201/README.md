@@ -11,10 +11,10 @@ refraction and depth absorption of what is below, foam, caustics, the sun's glin
 sky with its sun disc, aerial haze and fog, eye-adapted exposure and the 26.x tone curve. Not yet ported: the water's
 screen-space reflections (it mirrors the sky only), shadows cast by entities and translucent blocks, moon and stars, particles
 (vanilla light), clouds drawn over terrain when flying among them, and the light shafts' 26.x HDR extras (the forest air and
-sky mist), the aurora and the End's black hole. The Nether and
-the End have the 26.x looks (the Nether's biome-tinted haze and lava glow; the End's pale key light with shadows, lavender
+sky mist) and the End's black hole. The 26.x aurora is in the night sky (on some clear nights in cold
+biomes, fainter in cool ones). The Nether and the End have the 26.x looks (the Nether's biome-tinted haze and lava glow; the End's pale key light with shadows, lavender
 ambient and its sky of beams, stars, nebula and eclipse); the first-person hand and the GUI keep vanilla's look. Turn the shading off with `-Dmcopt.shade=false`, or
-only the shadows with `-Dmcopt.shade.shadows=false` (`-Dmcopt.shade.shadowRes` sets the map size, default 2048), or the water with `-Dmcopt.shade.water=false`, or the clouds with `-Dmcopt.shade.clouds=false`, or the light shafts with `-Dmcopt.shade.vl=false`, or the Nether and End looks with `-Dmcopt.shade.dims=false`.
+only the shadows with `-Dmcopt.shade.shadows=false` (`-Dmcopt.shade.shadowRes` sets the map size, default 2048), or the water with `-Dmcopt.shade.water=false`, or the clouds with `-Dmcopt.shade.clouds=false`, or the light shafts with `-Dmcopt.shade.vl=false`, or the Nether and End looks with `-Dmcopt.shade.dims=false`; `-Dmcopt.shade.aurora=always|rare|off` (default `auto`) sets how often the aurora shows.
 
 ## Install
 
