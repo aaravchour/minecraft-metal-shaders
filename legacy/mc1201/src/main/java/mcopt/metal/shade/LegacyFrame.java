@@ -53,6 +53,8 @@ public final class LegacyFrame {
 	/** The sun's shadow map (mcopt.metal.shade.shadow.Shadow1201): on, its two cascades (camera-relative world to light clip,
 	 * column-major) and its texel sizes in blocks. */
 	public boolean shadows;
+	/** Outside the overworld (mcopt.legacy.Dims1201): the fixed exposure its palettes are authored for; 0 = eye adaptation. */
+	public float exposureOverride;
 	public final float[] shadowMatrices = new float[32];
 	public float shadowTexelUv = 1f / 2048f, shadowTexel0 = 1f / 32f, shadowTexel1 = 1f / 8f, shadowNear = 32f, shadowFar = 128f;
 
@@ -136,6 +138,11 @@ public final class LegacyFrame {
 		f.underwater = this.fogType == FOG_WATER;
 	}
 
+	/** The sky, light and ambient prepare computed: Dims1201 replaces them in the Nether and the End before pack. */
+	public ShadeSky.Result sky() {
+		return this.sky;
+	}
+
 	/** Unit world direction toward the light that shades and shadows this frame: the sun, or the moon at night. */
 	public float[] lightDir() {
 		return this.sky.lightDir;
@@ -203,7 +210,7 @@ public final class LegacyFrame {
 		put4(b, SHADOW_PARAMS, this.shadowTexelUv, 1f / this.shadowTexelUv, 0f, 1.5f);
 		put4(b, SCREEN, this.width, this.height, 1f / this.width, 1f / this.height);
 		float dayTime = (float) (this.sunAngle / (2 * Math.PI) - Math.floor(this.sunAngle / (2 * Math.PI)));
-		put4(b, TIME, dayTime, this.gameTimeSeconds, this.exposure, this.partialTick);
+		put4(b, TIME, dayTime, this.gameTimeSeconds, this.exposureOverride > 0f ? this.exposureOverride : this.exposure, this.partialTick);
 		put4(b, WEATHER, this.rain, this.thunder, this.nightVision, this.starBrightness);
 		put4(b, ATMOSPHERE, this.sunIntensity, this.moonIntensity, this.mie, ShadeSky.SKY_BRIGHTNESS);
 		put3(b, AMBIENT_TOWARD, this.sky.ambientToward, 0f);

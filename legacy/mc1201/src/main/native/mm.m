@@ -91,6 +91,8 @@ typedef struct {
 	// the 26.x volumetric light (mm_vl_*, mcvl.m, its LDR path) and the reversed depth it reads (mm_vl_render)
 	void *vl;
 	id<MTLTexture> vlDepth;
+	// the Nether's and the End's tileable noise (shade_dims.metal shadeDimsNoise reads its alpha), baked once (sky.metal mm_noise_fs)
+	id<MTLTexture> dimsNoise;
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -442,6 +444,30 @@ int mm_shade_init(MM *c, const char *lutSource, const char *skySource, char *err
 			c->skyPso[d] = [c->mc->device newRenderPipelineStateWithDescriptor:pd error:&e];
 			if (!c->skyPso[d]) { copyErr(e, err, errLen); return -1; }
 		}
+		if (!c->dimsNoise) { // 1024 x 512, as the 26.x Milky Way bake that carries it
+			MTLRenderPipelineDescriptor *pd = [[MTLRenderPipelineDescriptor new] autorelease];
+			pd.vertexFunction = [[c->skyLib newFunctionWithName:@"mm_sky_vs"] autorelease];
+			pd.fragmentFunction = [[c->skyLib newFunctionWithName:@"mm_noise_fs"] autorelease];
+			pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA16Float;
+			id<MTLRenderPipelineState> pso = [[c->mc->device newRenderPipelineStateWithDescriptor:pd error:&e] autorelease];
+			if (!pso) { copyErr(e, err, errLen); return -1; }
+			MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:1024 height:512 mipmapped:NO];
+			td.storageMode = MTLStorageModePrivate;
+			td.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+			c->dimsNoise = [c->mc->device newTextureWithDescriptor:td];
+			c->dimsNoise.label = @"mcopt dims: noise";
+			id<MTLCommandBuffer> cb = [c->mc->queue commandBuffer];
+			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			rp.colorAttachments[0].texture = c->dimsNoise;
+			rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			id<MTLRenderCommandEncoder> r = [cb renderCommandEncoderWithDescriptor:rp];
+			[r setRenderPipelineState:pso];
+			[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[r endEncoding];
+			[cb commit];
+			[cb waitUntilCompleted];
+		}
 		return 0;
 	}
 }
@@ -471,13 +497,15 @@ void *mm_look(MM *c) {
 	return c->looks[c->shadeSlot] ? c->looks[c->shadeSlot].contents : NULL;
 }
 
-// The clouds' inputs to a shaded draw: ShadeLook (buffer 17), their screen history (texture 22) and shadow map (23).
+// The clouds' inputs to a shaded draw: ShadeLook (buffer 17), their screen history (texture 22) and shadow map (23); and the
+// dimensions' noise (24).
 static void bindClouds(MM *c, id<MTLRenderCommandEncoder> r) {
 	if (!c->looks[c->shadeSlot]) return;
 	[r setFragmentBuffer:c->looks[c->shadeSlot] offset:0 atIndex:17];
 	int valid = c->cloudsValid && c->cloudScreen && c->cloudShadow;
 	[r setFragmentTexture:valid ? c->cloudScreen : c->dummyColor atIndex:22];
 	[r setFragmentTexture:valid ? c->cloudShadow : c->dummyColor atIndex:23];
+	if (c->dimsNoise) [r setFragmentTexture:c->dimsNoise atIndex:24]; // the Nether's and the End's noise (shadeDimsNoise)
 }
 
 // Binds the frame, the LUT and the shadow map to the open render encoder (buffer 16, textures 16-17, samplers 12-13).

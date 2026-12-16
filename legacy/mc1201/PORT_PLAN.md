@@ -22,11 +22,11 @@ Objective-C. Most of the Java talks to 26.x game classes that don't exist in 1.2
 |---|---|---|
 | 1 | Vanilla renderer on Metal (GlStateManager -> MetalGL -> Metal) | done |
 | 2 | 1.20.1 on the 26.x native library (`mm.m` over `mcmetal.m`) | done, tested in a world |
-| 3 | HDR world target, ShadeFrame/ShadeLook from the 1.20.1 camera and level, sky LUT, terrain shaded by `shadeLit2`, fog, exposure + tone map | next |
-| 4 | Sun/moon shadows: the chunk draws MetalGL already sees replayed into `mc_shadow_*`'s cascades | |
-| 5 | Water (waves, SSR, caustics), volumetric clouds, god rays | |
-| 6 | Entities and hand shading, TAA/TAAU, dynamic and coloured lights, weather, foliage | |
-| 7 | Nether and End (incl. the black hole), aurora, settings screen with all pages and translations | |
+| 3 | HDR world target, ShadeFrame/ShadeLook from the 1.20.1 camera and level, sky LUT, terrain shaded by `shadeLit2`, fog, exposure + tone map | done on the M1 path (`shadeLit`, RGBA8 target), not `shadeLit2`/HDR |
+| 4 | Sun/moon shadows: the chunk draws MetalGL already sees replayed into `mc_shadow_*`'s cascades | done |
+| 5 | Water (waves, SSR, caustics), volumetric clouds, god rays | done (water without SSR) |
+| 6 | Entities and hand shading, TAA/TAAU, dynamic and coloured lights, weather, foliage | entities shaded; the rest not yet |
+| 7 | Nether and End (incl. the black hole), aurora, settings screen with all pages and translations | Nether and End done; black hole, aurora, settings screen next |
 | 8 | Path-traced GI, far terrain (LOD) and Distant Horizons: only if 1.20.1's chunk data can feed them | |
 
 Each milestone ends with a game run on `./gradlew runClient`, screenshots, and the 26.x checks

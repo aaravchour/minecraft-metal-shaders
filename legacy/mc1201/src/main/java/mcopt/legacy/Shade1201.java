@@ -31,6 +31,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -74,6 +75,8 @@ public final class Shade1201 {
 	private static final float[] STILL = new float[4], FLOW = new float[4];
 	/** This frame is shaded: overworld, frame packed. Read by MetalGL per chunk draw (McoptShade) and by the sky hook. */
 	static volatile boolean on;
+	/** This frame is the Nether or the End shaded (Dims1201): the sky pass draws through the game's thick fog there. */
+	private static volatile boolean dimsOn;
 	/** For ClientLevel.getShade: vanilla's per-face darkening off while the shading lights faces itself. */
 	public static volatile boolean faceShadeOff;
 	private static int frameIndex;
@@ -91,7 +94,9 @@ public final class Shade1201 {
 			String common = resource("/mcopt/shade/shade_common.metal");
 			String lut = common + "\n" + resource("/mcopt/legacy/lut.metal");
 			// the clouds' consumers (shade_clouds.metal) read struct ShadeLook: with the terrain and the sky in every library
-			String look = resource("/mcopt/shade/shade_look.metal") + "\n" + resource("/mcopt/shade/shade_clouds.metal");
+			// ...and the Nether's and the End's light, fog and sky (shade_dims.metal, over shade_m2.metal's helpers)
+			String look = resource("/mcopt/shade/shade_look.metal") + "\n" + resource("/mcopt/shade/shade_clouds.metal") + "\n"
+				+ resource("/mcopt/shade/shade_m2.metal") + "\n" + resource("/mcopt/shade/shade_dims.metal");
 			String sky = common + "\n" + look + "\n" + resource("/mcopt/legacy/sky.metal");
 			MemorySegment err = a.allocate(8192);
 			if (Mm.shadeInit(ctx, Mm.cstr(a, lut), Mm.cstr(a, sky), err) != 0) {
@@ -169,7 +174,12 @@ public final class Shade1201 {
 		}
 		LegacyFrame f = FRAME;
 		boolean overworld = level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL;
-		f.dimension = overworld ? LegacyFrame.DIM_OVERWORLD : LegacyFrame.DIM_VANILLA;
+		// the Nether and the End (Dims1201): by their dimension key, so a datapack dimension keeps vanilla's look
+		int dim = overworld ? LegacyFrame.DIM_OVERWORLD : !Dims1201.ENABLED ? LegacyFrame.DIM_VANILLA
+			: level.dimension() == Level.NETHER ? LegacyFrame.DIM_NETHER : level.dimension() == Level.END ? LegacyFrame.DIM_END : LegacyFrame.DIM_VANILLA;
+		boolean dims = dim == LegacyFrame.DIM_NETHER || dim == LegacyFrame.DIM_END;
+		f.dimension = dim;
+		f.exposureOverride = 0f;
 		f.view.set(poseStack.last().pose());
 		f.proj.set(projection);
 		Vec3 eye = camera.getPosition();
@@ -208,7 +218,8 @@ public final class Shade1201 {
 		f.fogEnd = RenderSystem.getShaderFogEnd();
 
 		f.prepare();
-		boolean shadowed = overworld && shadows != null && shadows.prepare(f, camera.getLookVector());
+		if (dims) Dims1201.update(f, level, camera.getBlockPosition());
+		boolean shadowed = (overworld || dim == LegacyFrame.DIM_END) && shadows != null && shadows.prepare(f, camera.getLookVector());
 		if (!shadowed) f.shadows = false;
 		f.pack(MemorySegment.ofAddress(address).reinterpret(LegacyFrame.SIZE));
 		if (waterLibrary != null) waterParams(mc, level, camera, fluid, f.rain);
@@ -230,7 +241,9 @@ public final class Shade1201 {
 		}
 		cloudsOn = look != 0 && ShadeClouds.update(cloudy ? CLOUD_FRAME : null, level.getDayTime(), partialTick, level.effects().getCloudHeight(), f.width,
 			f.height, MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), MetalGL.CLOUDS);
-		on = overworld;
+		if (dims && look != 0) Dims1201.pack(MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), f, blind);
+		on = overworld || dims && look != 0;
+		dimsOn = on && dims;
 	}
 
 	/** Packs water.metal's ShadeWaterParams for this frame: the water sprites, the surface above an eye under water, weather. */
@@ -295,7 +308,7 @@ public final class Shade1201 {
 
 	/** LevelRenderer.renderSky HEAD: true if the shaded sky was drawn (vanilla's is then skipped). */
 	public static boolean drawSky(Camera camera, boolean foggy) {
-		if (!on || foggy) return false;
+		if (!on || foggy && !dimsOn) return false;
 		FogType fluid = camera.getFluidInCamera();
 		if (fluid == FogType.LAVA || fluid == FogType.POWDER_SNOW) return false;
 		MetalGL.shadeSky();

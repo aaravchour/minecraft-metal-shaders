@@ -114,13 +114,30 @@ final class ShadeTerrain {
 		String params = ", constant ShadeFrame& mcoptF [[buffer(16)]], depth2d_array<float> mcoptShadow [[texture(16)]],"
 			+ " sampler mcoptCmp [[sampler(12)]], texture2d<half> mcoptLut [[texture(17)]], sampler mcoptLutS [[sampler(13)]],"
 			+ " constant ShadeLook& mcoptL [[buffer(17)]], texture2d<half> mcoptCloudShadow [[texture(23)]],"
-			+ " texture2d<half> mcoptClouds [[texture(22)]]";
+			+ " texture2d<half> mcoptClouds [[texture(22)]], texture2d<half> mcoptNoise [[texture(24)]]";
 		if (water != null) {
 			params += ", constant ShadeWaterParams& mcoptW [[buffer(23)]], texture2d<half> mcoptScene [[texture(18)]],"
 				+ " depth2d<float> mcoptDepth [[texture(19)]], texture2d<half> mcoptWaves [[texture(20)]], texture2d<float> mcoptHz [[texture(21)]],"
 				+ " float4 mcoptFrag [[position]]";
 		}
 		String tail = """
+			    if (in.mcoptFog >= 0.0 && (mcoptF.flags.x == SHADE_DIM_NETHER || mcoptF.flags.x == SHADE_DIM_END)) {
+			        // the 26.x Nether and End (shade_dims.metal): torch light, then the dimension's ambient, the Nether's lava
+			        // up-light or the End's key light (its shadow map), and the dimension's fog
+			        float4 c = out.fragColor;
+			        half3 albedo = shadeToLinear(half3(saturate(c.rgb)));
+			        float3 p = in.mcoptPos;
+			        float3 nf = in.mcoptNrm;
+			        nf = dot(nf, nf) > 1e-6 ? normalize(nf) : float3(0.0, 1.0, 0.0);
+			        bool plant = abs(nf.y) < 0.05 && abs(nf.x) > 0.3 && abs(nf.z) > 0.3;
+			        if (dot(nf, p) > 0.0) nf = -nf;
+			        half3 n = half3(nf);
+			        half shadow = mcoptF.flags.x == SHADE_DIM_END ? shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, n, plant) : 1.0h;
+			        float3 lit = shadeLit(albedo, n, 0.0h, half(in.mcoptLight.x), 0.0h, plant, plant, mcoptF)
+			            + shadeLitDimsExtra(albedo, n, shadow, plant, plant, p, mcoptF, mcoptL);
+			        lit = shadeDimsFog(lit, p, true, mcoptF, mcoptL, 1.0, false, mcoptNoise);
+			        out.fragColor = float4(shadeFinish(lit, in.mcoptFog, mcoptF), c.a);
+			    }
 			    if (in.mcoptFog >= 0.0 && mcoptF.flags.x == SHADE_DIM_OVERWORLD) {
 			        float4 c = out.fragColor;
 			        half3 albedo = shadeToLinear(half3(saturate(c.rgb)));
