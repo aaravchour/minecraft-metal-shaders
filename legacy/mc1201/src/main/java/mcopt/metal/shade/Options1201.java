@@ -62,7 +62,13 @@ public final class Options1201 {
 			pct(U + "lavaGlow", "Brillo de la lava", "Lava glow", "La luz de los mares de lava hacia arriba.", "The lava seas' light upward.", 0, 300, 100),
 			pct(U + "endFog", "Niebla del End", "End fog", "Qué tan espesa es la niebla del End.", "How thick the End's fog is.", 0, 300, 100),
 			pct(U + "endLight", "Luz del End", "End light", "La luz general del End.", "The End's overall light.", 0, 300, 100),
-			pct(U + "endSky", "Cielo del End", "End sky", "Brillo del cielo del End.", "How bright the End's sky is.", 0, 300, 100))));
+			pct(U + "endSky", "Cielo del End", "End sky", "Brillo del cielo del End.", "How bright the End's sky is.", 0, 300, 100),
+			choice("mcopt.shade.blackHole", "Agujero negro", "Black hole",
+				"La estrella oscura del End se vuelve un agujero negro, con su disco de acreción y la luz que curva.",
+				"The End's dark star becomes a black hole, with its accretion disk and the light it bends.", new String[] {"off", "small", "large"},
+				new String[] {"No", "Pequeño", "Grande"}, new String[] {"Off", "Small", "Large"}, () -> 0),
+			pct(U + "blackHoleDisk", "Brillo del disco", "Disk brightness", "Qué tan brillante es el disco del agujero negro.",
+				"How bright the black hole's disk is.", 0, 400, 100))));
 
 	private Options1201() {
 	}

@@ -56,7 +56,7 @@ final class Dims1201 {
 		END_LIGHT = new float[] {(float) (Math.cos(e) * Math.sin(a)), (float) Math.sin(e), (float) (Math.cos(e) * Math.cos(a))};
 	}
 	/** struct ShadeLook offsets (shade_look.metal). */
-	private static final int NIGHT = 672, CLOCK2 = 704, DIM_TINT = 752, FLASH = 768;
+	private static final int NIGHT = 672, CLOCK2 = 704, DIM_TINT = 752, FLASH = 768, LOOK_EM = 1248;
 
 	private static final float[] netherW = {1f, 0f, 0f, 0f, 0f};
 	private static int lastDim = -1;
@@ -181,6 +181,17 @@ final class Dims1201 {
 		put4(look, DIM_TINT, vanillaFog ? 0f : fogDensity, NETHER_LAVA_Y, border, nether ? 1 : bossFog ? 3 : 2);
 		put4(look, FLASH, 0f, 1f, 0f, 0f);
 		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, NIGHT + 8, 0f);
+		// the End's black hole (ShadeLook.lookEm.z, w: its shadow's angular radius, 0 = the eclipse; its disk's brightness),
+		// as the 26.x ShadeLook.blackHoleRadius packs them; read live (the settings screen)
+		if (!nether) {
+			float radius = switch (System.getProperty("mcopt.shade.blackHole", "off").trim().toLowerCase(java.util.Locale.ROOT)) {
+				case "small" -> 0.0349f;
+				case "large" -> 0.0698f;
+				default -> 0f;
+			};
+			look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, LOOK_EM + 8, radius);
+			look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, LOOK_EM + 12, Math.min(user("blackHoleDisk"), 4f));
+		}
 		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, CLOCK2, (float) (((System.nanoTime() - startNanos) * 1e-9) % 65536.0));
 	}
 

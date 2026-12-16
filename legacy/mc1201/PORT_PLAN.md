@@ -26,7 +26,7 @@ Objective-C. Most of the Java talks to 26.x game classes that don't exist in 1.2
 | 4 | Sun/moon shadows: the chunk draws MetalGL already sees replayed into `mc_shadow_*`'s cascades | done |
 | 5 | Water (waves, SSR, caustics), volumetric clouds, god rays | done (water without SSR) |
 | 6 | Entities and hand shading, TAA/TAAU, dynamic and coloured lights, weather, foliage | entities shaded; the rest not yet |
-| 7 | Nether and End (incl. the black hole), aurora, settings screen with all pages and translations | Nether, End, aurora and a settings screen (the pages 1.20.1 has) done; black hole next |
+| 7 | Nether and End (incl. the black hole), aurora, settings screen with all pages and translations | done: Nether, End (with the black hole), aurora, a settings screen (the pages 1.20.1 has) |
 | 8 | Path-traced GI, far terrain (LOD) and Distant Horizons: only if 1.20.1's chunk data can feed them | |
 
 Each milestone ends with a game run on `./gradlew runClient`, screenshots, and the 26.x checks
