@@ -219,6 +219,7 @@ public final class Shade1201 {
 
 		f.prepare();
 		if (dims) Dims1201.update(f, level, camera.getBlockPosition());
+		else if (overworld) Dims1201.overworld(f, level, camera.getBlockPosition(), cloudsOn);
 		boolean shadowed = (overworld || dim == LegacyFrame.DIM_END) && shadows != null && shadows.prepare(f, camera.getLookVector());
 		if (!shadowed) f.shadows = false;
 		f.pack(MemorySegment.ofAddress(address).reinterpret(LegacyFrame.SIZE));
@@ -242,6 +243,7 @@ public final class Shade1201 {
 		cloudsOn = look != 0 && ShadeClouds.update(cloudy ? CLOUD_FRAME : null, level.getDayTime(), partialTick, level.effects().getCloudHeight(), f.width,
 			f.height, MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), MetalGL.CLOUDS);
 		if (dims && look != 0) Dims1201.pack(MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), f, blind);
+		else if (overworld && look != 0) Dims1201.packAurora(MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE));
 		on = overworld || dims && look != 0;
 		dimsOn = on && dims;
 	}

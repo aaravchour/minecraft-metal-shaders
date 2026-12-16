@@ -29,7 +29,10 @@ import net.minecraft.world.level.biome.Biomes;
  * and density and the lava's up-light; the End has a fixed ivory key light ("a dead star", 55 degrees up, shadowed), a
  * lavender ambient, a thin haze, the sky palette and the boss fight's thicker fog. ShadeFrame.horizon[0..7] carries the palette
  * (shade_dims.metal SHADE_DP_*), ShadeLook.dimTint the fog density, the lava sea level, the render-distance border and the
- * kind. 1.20.1 has no End flash (its light stays off) and no settings screen yet (every player gain 1). Render thread only.
+ * kind. 1.20.1 has no End flash (its light stays off) and no settings screen yet (every player gain 1). In the overworld: the
+ * aurora (ShadeDims.overworld): how strong it is tonight from the biome's cold, the night's roll and the time and rain, and a
+ * faint green in the night's ambient while it shows; ShadeLook.night.z carries it to the sky (sky.metal, shadeAurora).
+ * -Dmcopt.shade.aurora: auto (default: clear nights in cold biomes, fainter in cool ones), always, rare, off. Render thread only.
  */
 final class Dims1201 {
 	/** -Dmcopt.shade.dims (default true): false keeps vanilla's look in the Nether and the End. */
@@ -59,7 +62,16 @@ final class Dims1201 {
 	private static int lastDim = -1;
 	private static float fogEnd = 96f, fogDensity, bossFogWeight;
 	private static boolean bossFog;
-	private static long lastNanos, startNanos;
+	private static long lastNanos, startNanos, auroraNanos;
+	/** -Dmcopt.shade.aurora: 0 off, 1 auto, 2 always, 3 rare (DimsConfig.AURORA). */
+	private static final int AURORA = switch (System.getProperty("mcopt.shade.aurora", "auto").trim().toLowerCase(java.util.Locale.ROOT)) {
+		case "off", "false" -> 0;
+		case "always", "on", "true" -> 2;
+		case "rare" -> 3;
+		default -> 1;
+	};
+	private static float cold, aurora;
+	private static int sampleTick;
 
 	private Dims1201() {
 	}
@@ -165,6 +177,60 @@ final class Dims1201 {
 		put4(look, FLASH, 0f, 1f, 0f, 0f);
 		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, NIGHT + 8, 0f);
 		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, CLOCK2, (float) (((System.nanoTime() - startNanos) * 1e-9) % 65536.0));
+	}
+
+	/**
+	 * The overworld's aurora (the 26.x ShadeDims.overworld) into f (prepared, not yet packed): the biome's cold sampled every
+	 * 8th frame, tonight's roll (Aurora1201), night and dry, eased over ~4 s; a faint green in the sky's ambient while it shows.
+	 * clouds: the 26.x clouds drew last frame (their weather then decides which nights are clear).
+	 */
+	static void overworld(LegacyFrame f, ClientLevel level, BlockPos camera, boolean clouds) {
+		long now = System.nanoTime();
+		if (startNanos == 0) startNanos = now;
+		boolean snap = auroraNanos == 0;
+		float dt = snap ? 0f : Math.min((now - auroraNanos) * 1e-9f, 1f);
+		auroraNanos = now;
+		if (AURORA == 0) {
+			aurora = 0f;
+			return;
+		}
+		if ((sampleTick++ & 7) == 0 || snap) {
+			float t = level.getBiome(camera).value().getBaseTemperature();
+			float target = t < 0.05f ? 1f : t < 0.3f ? 0.6f : 0f;
+			cold = snap ? target : cold + (target - cold) * (1f - (float) Math.exp(-8f * dt / 6f));
+		}
+		long day = Math.floorDiv(level.getDayTime() - 6000L, 24000L); // a night belongs to the day it starts in
+		int tonight = mcopt.metal.shade.dims.Aurora1201.tonight(day, clouds);
+		float chance = (tonight & mcopt.metal.shade.dims.Aurora1201.MILD) != 0 ? 1f : 0f;
+		float coldNight = (tonight & mcopt.metal.shade.dims.Aurora1201.COLD) != 0 ? 1f : 0f;
+		float want = switch (AURORA) {
+			case 2 -> 1f;
+			case 3 -> cold * chance;
+			default -> Math.max(cold * coldNight, 0.5f * chance);
+		};
+		float sun = f.sunY(), night = 1f - smooth(-0.22f, -0.06f, sun);
+		want *= night * (1f - f.rain);
+		float k = snap ? 1f : 1f - (float) Math.exp(-dt / 4f);
+		aurora += (want - aurora) * k;
+		if (aurora > 1e-3f) {
+			float[] a = f.sky().ambientSky;
+			float l = 0.2126f * a[0] + 0.7152f * a[1] + 0.0722f * a[2];
+			float g = aurora * Math.max(l, 1e-5f) * 0.9f;
+			a[0] += g * 0.25f;
+			a[1] += g * 1.0f;
+			a[2] += g * 0.55f;
+		}
+	}
+
+	/** The aurora's ShadeLook fields: its strength (night.z) and the sky's slow clock its curtains drift on (clock2.x). */
+	static void packAurora(MemorySegment look) {
+		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, NIGHT + 8, aurora);
+		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, CLOCK2, (float) (((System.nanoTime() - startNanos) * 1e-9) % 65536.0));
+	}
+
+	private static float smooth(float e0, float e1, float x) {
+		float t = Math.min(Math.max((x - e0) / (e1 - e0), 0f), 1f);
+		return t * t * (3f - 2f * t);
 	}
 
 	/** A palette colour authored as the screen shows it (sRGB) back through 1.20.1's tone curve, at E_REF (ShadeLook.ldrToHdr). */

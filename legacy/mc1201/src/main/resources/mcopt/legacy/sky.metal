@@ -32,7 +32,12 @@ fragment float4 mm_sky_fs(MmSky in [[stage_in]], constant ShadeFrame &f [[buffer
 		return float4(shadeFinish(shadeEndSky(dir, f, L, noise, pixelAngle), 0.0, f), 1.0);
 	}
 	float4 cl = shadeCloudsScreen(dir, L, clouds);
-	if (cl.a >= 0.999) return float4(shadeSkyColor(dir, lut, lutSampler, f), 1.0);
+	// the 26.x aurora (shade_dims.metal, ShadeLook.night.z): behind the clouds, in front of the atmosphere; one evaluation at
+	// this pixel's footprint (no TAA here to integrate its per-pixel dither)
+	float footprint = 2.0 * atan(1.0 / max(abs(f.proj[1][1]), 1e-3)) * f.screen.w;
+	float3 aurora = shadeAurora(dir, f, L, noise, in.position.xy, footprint);
+	bool lit = aurora.x + aurora.y + aurora.z > 0.0;
+	if (cl.a >= 0.999 && !lit) return float4(shadeSkyColor(dir, lut, lutSampler, f), 1.0);
 	// shadeSkyColor with the clouds in front of the atmosphere and the sun disc, before exposure and the tone curve
 	float3 sky = shadeSkyLookup(dir, lut, lutSampler, f);
 	float cosA = dot(dir, f.sunDirWorld.xyz);
@@ -41,7 +46,7 @@ fragment float4 mm_sky_fs(MmSky in [[stage_in]], constant ShadeFrame &f [[buffer
 		float limb = 0.4 + 0.6 * sqrt(saturate(1.0 - x));
 		sky += f.sunColor.rgb * (40.0 * (1.0 - smoothstep(0.85, 1.3, x)) * limb);
 	}
-	sky = cl.rgb + sky * cl.a;
+	sky = cl.rgb + (sky + aurora) * cl.a;
 	float vanillaSky = dir.y <= 0.0 ? 1.0 : saturate(min(16.0 / max(dir.y, 1e-3), 512.0) / max(f.fogSky.x, 1.0));
 	return float4(shadeFinish(sky, vanillaSky, f), 1.0);
 }

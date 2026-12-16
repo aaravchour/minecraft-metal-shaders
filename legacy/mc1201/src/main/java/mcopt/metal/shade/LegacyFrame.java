@@ -138,6 +138,11 @@ public final class LegacyFrame {
 		f.underwater = this.fogType == FOG_WATER;
 	}
 
+	/** The sun's elevation (sin) as prepare computed it. */
+	public float sunY() {
+		return this.sunDir.y;
+	}
+
 	/** The sky, light and ambient prepare computed: Dims1201 replaces them in the Nether and the End before pack. */
 	public ShadeSky.Result sky() {
 		return this.sky;
