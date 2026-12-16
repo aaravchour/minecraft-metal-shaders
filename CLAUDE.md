@@ -74,7 +74,7 @@ takes under 20 s on an M1 Max:
 - Settings are `mcopt.shade.*` system properties read through `Live.f/i/b/s`, cheap enough to read every frame. A value
   copied into a static is fixed at startup: neither the settings screen nor a bench variant can switch it.
 - Menu texts are Spanish / English pairs in the Java sources (`ShadeOptions`, `ShadeLang.t`). The translation tables in
-  `metal/src/main/resources/mcopt/shade/lang/` are keyed by the English text exactly as written: a new or reworded text
+  `core/src/main/resources/mcopt/shade/lang/` are keyed by the English text exactly as written: a new or reworded text
   needs its entry in each, or the menu falls back to English there.
 
 ## Conventions

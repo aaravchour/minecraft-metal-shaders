@@ -187,7 +187,7 @@ if [ -z "${GI_TIMING_ONLY:-}" ]; then
     step --same-switches java -cp "$OUT/lookglass" LookGlass "$ROOT/metal/src/main/resources/mcopt/shade/ptgi.metal"
     # Lamp reach (look.reach): its Java side on shade_m2.metal's own text (the author's cave torch), then placed light toward the
     # author's block-light curve at every distance, the same gain in every estimator, no ring round a lamp on open ground.
-    javac -d "$OUT/lookreach" "$ROOT/metal/src/main/java/mcopt/metal/shade/light/GiLampReach.java" "$ROOT/metal/src/main/java/mcopt/metal/shade/Live.java" "$HERE/LookReach.java"
+    javac -d "$OUT/lookreach" "$ROOT/metal/src/main/java/mcopt/metal/shade/light/GiLampReach.java" "$ROOT/core/src/main/java/mcopt/metal/shade/Live.java" "$HERE/LookReach.java"
     step --same-switches java -cp "$OUT/lookreach" LookReach "$ROOT/metal/src/main/resources/mcopt/shade/shade_m2.metal"
     reach_cave=$(java -cp "$OUT/lookreach" LookReach "$ROOT/metal/src/main/resources/mcopt/shade/shade_m2.metal" | sed -n 's/^CAVE //p')
     step --same-switches GI_LOOK_REACH_ONLY=1 GI_LOOK_REACH_CAVE="$reach_cave" GI_TIMING_ONLY=1 GI_HEIGHT=200 "$OUT/check" "$ROOT/metal/src/main/resources/mcopt/shade" 320 compute 2

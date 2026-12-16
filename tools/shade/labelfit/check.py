@@ -12,7 +12,7 @@ two-to-a-row options (150 wide), 306 for full-width rows (310). Section headers 
 fit the 310-pixel row. All of these are GUI pixels, so a label that fits does so at every GUI scale.
 
 A label is "Caption: value" for the longest value of its option. Spanish is the option's own text; Chinese is the English
-text through metal/src/main/resources/mcopt/shade/lang/zh_*.json (English where the table lacks it, as ShadeLang does).
+text through core/src/main/resources/mcopt/shade/lang/zh_*.json (English where the table lacks it, as ShadeLang does).
 Chinese glyphs come from the game's unifont, which is not in the jar: they are counted 9 pixels (the font's half-scale 16-pixel
 glyphs plus one) and the full-width colon of the game's Chinese "%s：%s" likewise, an estimate. The "Force Unicode font"
 accessibility option draws every text with unifont and is not checked. Exit 1 if any label does not fit.
@@ -21,7 +21,7 @@ import argparse, importlib.util, json, pathlib, re, struct, sys, zipfile, zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SHADE = ROOT / 'metal/src/main/java/mcopt/metal/shade'
-LANG = ROOT / 'metal/src/main/resources/mcopt/shade/lang'
+LANG = ROOT / 'core/src/main/resources/mcopt/shade/lang'
 SMALL, BIG = 150 - 4, 310 - 4
 CJK_ADVANCE = 9
 

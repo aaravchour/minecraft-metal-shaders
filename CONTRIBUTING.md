@@ -40,7 +40,7 @@ The two versions differ in places. To keep the sync to `mc/26.4` a clean merge:
 - **Pipeline names:** 26.4 generates the names of vanilla pipelines (`entity_<variant>`, `block_<variant>`,
   `terrain_<variant>...`, the sky's `sky_disc` instead of 26.3's `sky`). If your code picks a vanilla pipeline by name,
   keep the name in one constant (as `ShadeMsl.SKY` does) and note the other version's name next to it, or accept both.
-- **Menu translations:** the tables in `metal/src/main/resources/mcopt/shade/lang/` are keyed by the English text.
+- **Menu translations:** the tables in `core/src/main/resources/mcopt/shade/lang/` are keyed by the English text.
   Insert a new entry next to the related keys (the same page or setting), not at the end of the file, so two branches
   that each add entries don't conflict on the same last lines.
 - **Mixins:** `OLD=26.4 tools/mixins/check.sh` on `main` lists the injection targets whose bytecode differs in 26.4

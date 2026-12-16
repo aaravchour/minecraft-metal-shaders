@@ -9,7 +9,7 @@ import mcopt.metal.shade.light.GiLampReach;
 /**
  * The lamp reach switch's Java side (mcopt.shade.ptgi.test.look.reach, GiLampReach) on shade_m2.metal's own text. Compile with
  * GiLampReach.java and Live.java and nothing else:
- *   javac -d <dir> metal/src/main/java/mcopt/metal/shade/light/GiLampReach.java metal/src/main/java/mcopt/metal/shade/Live.java \
+ *   javac -d <dir> metal/src/main/java/mcopt/metal/shade/light/GiLampReach.java core/src/main/java/mcopt/metal/shade/Live.java \
  *     tools/shade/gipixelcheck/LookReach.java
  *   java -cp <dir> LookReach metal/src/main/resources/mcopt/shade/shade_m2.metal
  * Checks: the author's cave torch tint and pool curve read from his shadeCaveTorchTint and shadeCaveTorchCurve, and follow his

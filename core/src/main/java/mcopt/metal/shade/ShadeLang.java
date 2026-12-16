@@ -17,7 +17,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
 
 /**
  * (2026-10-11) The pause menu buttons' language: Spanish when the game's language is any Spanish (es_mx, es_es, ...), else
@@ -34,9 +33,10 @@ public final class ShadeLang {
 	private ShadeLang() {
 	}
 
+	/** The game's language (its ShadeHost; core/ knows no game). */
 	private static String code() {
-		Minecraft mc = Minecraft.getInstance();
-		return mc != null && mc.options != null && mc.options.languageCode != null ? mc.options.languageCode : "";
+		String c = ShadeHost.get().languageCode();
+		return c != null ? c : "";
 	}
 
 	/** The text in the game's language. */
@@ -52,6 +52,7 @@ public final class ShadeLang {
 		Map<String, String> t = new HashMap<>();
 		if (name != null) {
 			try (InputStream in = ShadeLang.class.getResourceAsStream("/mcopt/shade/lang/" + name + ".json")) {
+				if (in == null) throw new IOException("mcopt/shade/lang/" + name + ".json is not in the jar");
 				JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject().entrySet()
 					.forEach(e -> t.put(e.getKey(), e.getValue().getAsString()));
 			} catch (IOException e) {

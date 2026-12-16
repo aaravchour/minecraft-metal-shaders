@@ -12,6 +12,10 @@ dependencies {
 	compileOnly "net.fabricmc.fabric-api:fabric-api-base:2.0.6+fcdff87f5d"
 }
 
+// the shared core (core/: settings, texts, translations, ...), compiled into this mod's jar
+sourceSets.main.java.srcDir(rootProject.file('core/src/main/java'))
+sourceSets.main.resources.srcDir(rootProject.file('core/src/main/resources'))
+
 def nativeOut = layout.buildDirectory.dir('natives/natives')
 
 tasks.register('compileNative', Exec) {

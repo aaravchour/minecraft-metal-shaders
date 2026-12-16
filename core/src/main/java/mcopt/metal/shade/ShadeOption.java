@@ -24,7 +24,7 @@ import java.util.function.ToIntFunction;
  * (1.1) One setting of the shader settings screen: a system property (the module reads it live through Live, or at the next
  * start for a restart option), shown as a slider over integer positions, a cycling choice or an on/off toggle, with its texts
  * in Spanish and English (ShadeLang picks by the game's language). A position maps to the property's text and back; the
- * default position may depend on the running preset (Shade.TIER). Setting the default writes the default's text to the
+ * default position may depend on the running preset (ShadeHost.tier). Setting the default writes the default's text to the
  * property (so a module that read a different value at startup follows) and removes the key from config/mcopt.properties.
  */
 public final class ShadeOption {
@@ -137,7 +137,7 @@ public final class ShadeOption {
 	/** A preset-dependent default: values by tier (performance, balanced, quality, ultra). */
 	static IntSupplier tier(int p, int b, int q, int u) {
 		int[] v = {p, b, q, u};
-		return () -> v[Shade.TIER];
+		return () -> v[Math.max(0, Math.min(3, ShadeHost.get().tier()))];
 	}
 
 	// ---- values --------------------------------------------------------------------------------------------------------
@@ -162,10 +162,11 @@ public final class ShadeOption {
 	public void set(int pos) {
 		int p = clamp(pos);
 		String text = this.toProp.apply(p);
-		// Only GI knobs need a fresh identity for ShadeGiQuality.adopt. Other settings cache the String instance.
-		System.setProperty(this.key, ShadeExperimental.PTGI && this.key.startsWith("mcopt.shade.ptgi.") ? new String(text) : text);
-		if (ShadeExperimental.PTGI && ShadePathGi.KEY.equals(this.key) && "false".equalsIgnoreCase(text)) GiWarmUp.cancel();
-		ShadeSettings.changed(this.key, p == defaultPos() ? null : text);
+		// the game's reactions go through its ShadeHost (26.x ShadeHost26: the GI knobs' fresh String, the GI warm-up)
+		ShadeHost host = ShadeHost.get();
+		System.setProperty(this.key, host.propertyText(this.key, text));
+		host.afterSet(this.key, text);
+		host.changed(this.key, p == defaultPos() ? null : text);
 	}
 
 	public void reset() {

@@ -252,7 +252,8 @@ branch.
 - New:
   - `metal/src/main/native/mcshadow.m`
   - `metal/src/main/resources/mcopt/shade/{shadow,shade_shadow,shade_common}.metal`
-  - `metal/src/main/java/mcopt/metal/shade/shadow/{ShadowPass,ShadowCascade,ShadowCasters,ShadowConfig,ShadowNative}.java`
+  - `metal/src/main/java/mcopt/metal/shade/shadow/{ShadowPass,ShadowCasters,ShadowConfig,ShadowNative}.java`, and
+    `core/src/main/java/mcopt/metal/shade/shadow/ShadowCascade.java` (shared by every version)
   - `.../shadow/mixin/{ShadowLevelRendererMixin,ShadowMixinPlugin}.java`
   - `metal/src/main/resources/mcopt-metal-shade-shadow.mixins.json`
   - `tools/shade/shadowtest/*`

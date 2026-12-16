@@ -1,0 +1,21 @@
+// The shared core: the shading code that never touches Minecraft (settings, their texts and translations, shadow cascades),
+// used as is by every version's mod (metal/ for 26.x, legacy/*). Each mod compiles these sources
+// into its own jar and plugs in through ShadeHost. This project compiles them alone, without Minecraft, Fabric, LWJGL
+// or JOML on the classpath: a game reference added here fails this build (./gradlew :core:build).
+plugins {
+	id 'java-library'
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// every Minecraft version since 1.17 ships Gson (ShadeLang reads the translation tables with it)
+	compileOnly 'com.google.code.gson:gson:2.10.1'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	// the oldest version's level (legacy/mc1201: release 22)
+	it.options.release = 22
+}

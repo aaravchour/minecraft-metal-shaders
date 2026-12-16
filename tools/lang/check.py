@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the translation tables (metal/src/main/resources/mcopt/shade/lang/*.json) against the menu's English texts.
+"""Check the translation tables (core/src/main/resources/mcopt/shade/lang/*.json) against the menu's English texts.
 
   tools/lang/check.py            missing and unused entries of every table; exit 1 if any
   tools/lang/check.py --english  every English text, one JSON string per line (a start for a new table)
@@ -12,7 +12,8 @@ import argparse, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 JAVA = ROOT / 'metal/src/main/java'
-LANG = ROOT / 'metal/src/main/resources/mcopt/shade/lang'
+CORE = ROOT / 'core/src/main/java'  # the shared core: ShadeOption's and ShadeLang's own texts
+LANG = ROOT / 'core/src/main/resources/mcopt/shade/lang'
 
 # call -> the 0-based argument positions holding English texts (a String[] literal: each of its items)
 BUILDERS = {'pct': (2, 4), 'pctOf': (2, 4), 'pctInt': (2, 4), 'num': (2, 4), 'custom': (2, 4), 'fogSlider': (2, 4), 'toggle': (2, 4), 'choice': (2, 4, 7)}
@@ -58,7 +59,7 @@ def literal(expr):
 
 def english():
     texts, warnings = {}, []
-    for path in sorted(JAVA.rglob('*.java')):
+    for path in sorted(list(JAVA.rglob('*.java')) + list(CORE.rglob('*.java'))):
         src = path.read_text(encoding='utf-8')
         if 'ShadeLang' not in src and 'ShadeOption' not in src:
             continue

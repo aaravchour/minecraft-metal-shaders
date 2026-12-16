@@ -15,7 +15,7 @@ SHADE="$ROOT/metal/src/main/resources/mcopt/shade"
 JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 mkdir -p "$OUT/src/mcopt/metal/shade/shadow"
-cp "$ROOT/metal/src/main/java/mcopt/metal/shade/shadow/ShadowCascade.java" "$HERE/GenMatrices.java" "$HERE/Reexpress.java" "$OUT/src/mcopt/metal/shade/shadow/"
+cp "$ROOT/core/src/main/java/mcopt/metal/shade/shadow/ShadowCascade.java" "$HERE/GenMatrices.java" "$HERE/Reexpress.java" "$OUT/src/mcopt/metal/shade/shadow/"
 "$JAVAC" -d "$OUT/cls" "$OUT"/src/mcopt/metal/shade/shadow/*.java
 if [ "$1" = perf ]; then
 	clang -fno-objc-arc -O2 -arch arm64 -I"$NATIVE" -framework Foundation -framework Metal "$HERE/perf.m" "$LIB/libmcmetal.dylib" -Wl,-rpath,"$LIB" -o "$OUT/perf"
