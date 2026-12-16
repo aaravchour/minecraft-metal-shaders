@@ -34,7 +34,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 final class Mm {
 	private static final MethodHandle INIT, DEVICE_NAME, SET_VSYNC, RELEASE, BUFFER_NEW, BUFFER_CONTENTS, TEXTURE_NEW, SAMPLER_NEW,
 		DEPTH_STATE_NEW, LIBRARY_NEW, FUNCTION, PIPELINE_NEW, BEGIN_FRAME, PASS_BEGIN, PASS_END, SET_STATE, SET_BYTES, SET_BUF,
-		SET_TEX, DRAW_INDEXED, COPY_BUF_TO_TEX, COPY_TEX, COPY_TEX_TO_BUF, FLUSH_WAIT, PRESENT;
+		SET_TEX, DRAW_INDEXED, COPY_BUF_TO_TEX, COPY_TEX, COPY_TEX_TO_BUF, FLUSH_WAIT, PRESENT,
+		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY;
 
 	static {
 		Path lib = extract();
@@ -71,6 +72,11 @@ final class Mm {
 			JAVA_LONG, JAVA_LONG, JAVA_INT);
 		FLUSH_WAIT = v(linker, lookup, "mm_flush_wait", JAVA_LONG);
 		PRESENT = h(linker, lookup, "mm_present", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_INT);
+		SHADE_INIT = h(linker, lookup, "mm_shade_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
+		SHADE_FRAME = h(linker, lookup, "mm_shade_frame", JAVA_LONG, JAVA_LONG);
+		SHADE_LUT = v(linker, lookup, "mm_shade_lut", JAVA_LONG);
+		SHADE_BIND = v(linker, lookup, "mm_shade_bind", JAVA_LONG);
+		SHADE_SKY = v(linker, lookup, "mm_shade_sky", JAVA_LONG);
 	}
 
 	private Mm() {
@@ -310,6 +316,50 @@ final class Mm {
 	static boolean present(long ctx, long screen, int w, int h) {
 		try {
 			return (int) PRESENT.invokeExact(ctx, screen, w, h) != 0;
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	// ---- the 26.x shading (mcshade.m through mm.m) ----
+
+	/** 0 on success; err gets the Metal compiler's message otherwise. */
+	static int shadeInit(long ctx, long lutSource, long skySource, MemorySegment err) {
+		try {
+			return (int) SHADE_INIT.invokeExact(ctx, lutSource, skySource, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** The next ShadeFrame buffer's contents (1024 bytes), now bound for every shaded draw; 0 before shadeInit. */
+	static long shadeFrame(long ctx) {
+		try {
+			return (long) SHADE_FRAME.invokeExact(ctx);
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void shadeLut(long ctx) {
+		try {
+			SHADE_LUT.invokeExact(ctx);
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void shadeBind(long ctx) {
+		try {
+			SHADE_BIND.invokeExact(ctx);
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void shadeSky(long ctx) {
+		try {
+			SHADE_SKY.invokeExact(ctx);
 		} catch (Throwable t) {
 			throw fail(t);
 		}

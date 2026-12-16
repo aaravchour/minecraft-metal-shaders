@@ -32,7 +32,17 @@ tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'
 }
 
+// Files of the 26.x mod this port uses unchanged (compiled and packed from metal/, never copied): the atmosphere model and the
+// shading library every shaded pipeline starts with.
+def shared = '../../metal/src/main'
+def sharedJava = tasks.register('sharedJava', Sync) {
+	from("$shared/java") { include 'mcopt/metal/shade/ShadeSky.java' }
+	into layout.buildDirectory.dir('shared/java')
+}
+sourceSets.main.java.srcDir(sharedJava)
+
 processResources {
+	from("$shared/resources") { include 'mcopt/shade/shade_common.metal' }
 	inputs.property 'version', project.version
 	filesMatching('fabric.mod.json') { expand 'version': project.version }
 }

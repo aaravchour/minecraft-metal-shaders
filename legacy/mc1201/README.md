@@ -3,9 +3,11 @@
 Minecraft 1.20.1 on Apple's Metal instead of OpenGL, for Apple Silicon Macs. A separate mod from the 26.x one: 1.20.1 has no
 GpuBackend seam, so this port sits under the game's OpenGL calls instead.
 
-**Status: milestone 2 of 8 (see PORT_PLAN.md).** The game starts, and menus and a world render through Metal (terrain, water, sky, clouds, fog,
-GUI, text). None of the 26.x looks (water, clouds, volumetric light, black hole, ...) are ported yet; this is the renderer
-underneath them.
+**Status: milestone 3 of 8 (see PORT_PLAN.md).** The game renders through Metal, and the overworld uses the 26.x lighting:
+sunlight and skylight on terrain from face normals, warm torchlight, the physical sky with its sun disc, aerial haze and fog,
+eye-adapted exposure and the 26.x tone curve. Not yet ported: shadows, moon and stars (the night sky is the atmosphere alone),
+lit entities, and the 26.x water, clouds and volumetric light. The Nether and End keep vanilla's look. Turn the shading off
+with `-Dmcopt.shade=false`.
 
 ## Install
 

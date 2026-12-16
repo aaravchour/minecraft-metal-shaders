@@ -32,6 +32,15 @@ id<MTLCommandBuffer> mc_enc_commit(Enc *enc);
 void mc_layer_configure(Ctx *ctx, CAMetalLayer *layer, int width, int height, int vsync);
 id<CAMetalDrawable> mc_layer_next(CAMetalLayer *layer);
 void mc_present(Enc *enc, id<CAMetalDrawable> drawable, id<MTLTexture> src);
+// mcshade.m (the 26.x shading's per-frame bindings and sky-view LUT)
+typedef struct ShadeState ShadeState;
+ShadeState *mc_shade_new(Ctx *ctx);
+int mc_shade_lut_init(ShadeState *s, Ctx *ctx, const char *source, int width, int height, char *err, int errCap);
+void mc_shade_lut_render(Enc *enc, ShadeState *s);
+void mc_shade_set(id<MTLBuffer> frame, uint64_t offset, id<MTLTexture> shadow, id<MTLSamplerState> sampler);
+int mc_shade_bind_render(id<MTLRenderCommandEncoder> r);
+id<MTLTexture> mc_shade_dummy_shadow(ShadeState *s);
+id<MTLSamplerState> mc_shade_compare_sampler(ShadeState *s);
 
 // A view over GLFW's OpenGL view that shows the Metal layer and lets every mouse event through to the view below.
 @interface MMView : NSView
@@ -51,6 +60,12 @@ typedef struct {
 	dispatch_semaphore_t frames;
 	int frameOpen, vsync;
 	char name[128];
+	// the 26.x shading (mm_shade_*): its state, a ring of ShadeFrame buffers (one per frame in flight) and the sky pass
+	ShadeState *shade;
+	id<MTLBuffer> shadeFrames[MM_FRAMES];
+	int shadeSlot;
+	id<MTLLibrary> skyLib;
+	id<MTLRenderPipelineState> skyPso[2];  // without, with a depth attachment
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -172,7 +187,7 @@ void *mm_library_new(MM *c, const char *src, char *err, int errLen) {
 	@autoreleasepool {
 		NSError *e = nil;
 		MTLCompileOptions *o = [[MTLCompileOptions new] autorelease];
-		o.languageVersion = MTLLanguageVersion2_4;
+		o.languageVersion = MTLLanguageVersion3_0;
 		id<MTLLibrary> lib = [c->mc->device newLibraryWithSource:@(src) options:o error:&e];
 		if (!lib) { copyErr(e, err, errLen); return NULL; }
 		return lib;
@@ -353,4 +368,70 @@ int mm_present(MM *c, void *screen, int w, int h) {
 		c->frameOpen = 0;
 		return shown;
 	}
+}
+
+// ---- the 26.x shading (mcshade.m) ------------------------------------------------------------------------------------------
+#define SHADE_FRAME_SIZE 1024  // struct ShadeFrame, shade_common.metal
+#define SHADE_LUT_W 128
+#define SHADE_LUT_H 80
+
+// lutSource: shade_common.metal + the LUT pass (shade_lut_vs/fs); skySource: shade_common.metal + mm_sky_vs/fs. 0 on success.
+int mm_shade_init(MM *c, const char *lutSource, const char *skySource, char *err, int errLen) {
+	@autoreleasepool {
+		if (!c->shade) c->shade = mc_shade_new(c->mc);
+		if (mc_shade_lut_init(c->shade, c->mc, lutSource, SHADE_LUT_W, SHADE_LUT_H, err, errLen) != 0) return -1;
+		for (int i = 0; i < MM_FRAMES; i++)
+			if (!c->shadeFrames[i]) c->shadeFrames[i] = [c->mc->device newBufferWithLength:SHADE_FRAME_SIZE options:MTLResourceStorageModeShared];
+		NSError *e = nil;
+		MTLCompileOptions *o = [[MTLCompileOptions new] autorelease];
+		o.languageVersion = MTLLanguageVersion3_0;
+		[c->skyLib release];
+		c->skyLib = [c->mc->device newLibraryWithSource:@(skySource) options:o error:&e];
+		if (!c->skyLib) { copyErr(e, err, errLen); return -1; }
+		for (int d = 0; d < 2; d++) {
+			MTLRenderPipelineDescriptor *pd = [[MTLRenderPipelineDescriptor new] autorelease];
+			pd.vertexFunction = [[c->skyLib newFunctionWithName:@"mm_sky_vs"] autorelease];
+			pd.fragmentFunction = [[c->skyLib newFunctionWithName:@"mm_sky_fs"] autorelease];
+			pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+			if (d) pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+			[c->skyPso[d] release];
+			c->skyPso[d] = [c->mc->device newRenderPipelineStateWithDescriptor:pd error:&e];
+			if (!c->skyPso[d]) { copyErr(e, err, errLen); return -1; }
+		}
+		return 0;
+	}
+}
+
+// The next frame's ShadeFrame buffer (SHADE_FRAME_SIZE bytes to pack), made current for every shaded binding from now on.
+// Safe to overwrite: mm_begin_frame waited for the frame that used it last.
+void *mm_shade_frame(MM *c) {
+	if (!c->shade) return NULL;
+	c->shadeSlot = (c->shadeSlot + 1) % MM_FRAMES;
+	id<MTLBuffer> b = c->shadeFrames[c->shadeSlot];
+	mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
+	return b.contents;
+}
+
+// The sky-view LUT for the frame just packed (its own pass: call outside a render pass).
+void mm_shade_lut(MM *c) {
+	if (c->shade) mc_shade_lut_render(c->enc, c->shade);
+}
+
+// Binds the frame, the LUT and the shadow map to the open render encoder (buffer 16, textures 16-17, samplers 12-13).
+void mm_shade_bind(MM *c) {
+	if (c->shade && c->enc->render) mc_shade_bind_render(c->enc->render);
+}
+
+// The atmosphere over the whole open pass (an RGBA8 target, with or without depth: depth neither tested nor written).
+void mm_shade_sky(MM *c) {
+	id<MTLRenderCommandEncoder> r = c->enc->render;
+	if (!c->shade || !r || !c->skyPso[0]) return;
+	[r setRenderPipelineState:c->skyPso[c->enc->depth ? 1 : 0]];
+	[r setDepthStencilState:c->mc->depthKeep];
+	[r setCullMode:MTLCullModeNone];
+	[r setTriangleFillMode:MTLTriangleFillModeFill];
+	[r setViewport:(MTLViewport) {0, 0, c->enc->width, c->enc->height, 0, 1}];
+	[r setScissorRect:(MTLScissorRect) {0, 0, (NSUInteger) c->enc->width, (NSUInteger) c->enc->height}];
+	mc_shade_bind_render(r);
+	[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }

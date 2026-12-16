@@ -180,6 +180,8 @@ public final class MetalGL {
 		final Map<String, Integer> locations = new HashMap<>();
 		int[][] values = new int[0][];
 		final Map<IntKey, Long> pipelines = new HashMap<>();
+		/** A chunk shader lit by the 26.x shading (ShadeTerrain): McoptShade's location, set per draw; -1 otherwise. */
+		int shadeLoc = -1;
 
 		Prog(int id) {
 			this.id = id;
@@ -237,6 +239,7 @@ public final class MetalGL {
 			c.set(JAVA_FLOAT_UNALIGNED, 12, 1f); // float4(0, 0, 0, 1) at 0, int4(0) at 16
 			active = true;
 			LOG.info("[Metal Shaders] rendering with Metal on {}", Mm.deviceName(ctx));
+			Shade1201.init(ctx);
 		} catch (Throwable t) {
 			LOG.error("[Metal Shaders] Metal didn't start; rendering with OpenGL", t);
 			active = false;
@@ -280,6 +283,29 @@ public final class MetalGL {
 		}
 		slot.live.clear();
 		for (Chunk c : slot.chunks) c.used = 0;
+	}
+
+	private static final int[] SHADE_ON = {Float.floatToRawIntBits(1f)}, SHADE_OFF = {0};
+
+	/**
+	 * Shade1201, at the start of the level's render: the next ShadeFrame buffer (LegacyFrame.SIZE bytes) to pack, or 0 without
+	 * the shading. Ends the open pass (the sky-view LUT gets its own); call shadeLut once packed.
+	 */
+	static long shadeFrame() {
+		ensureFrame();
+		endPass();
+		return Mm.shadeFrame(ctx);
+	}
+
+	/** The sky-view LUT from the frame just packed. */
+	static void shadeLut() {
+		Mm.shadeLut(ctx);
+	}
+
+	/** The shaded sky over the current draw target (LevelRenderer.renderSky). */
+	static void shadeSky() {
+		ensureFrame();
+		if (ensurePass()) Mm.shadeSky(ctx);
 	}
 
 	/** RenderSystem.flipFrame, in place of glfwSwapBuffers. */
@@ -575,7 +601,7 @@ public final class MetalGL {
 			return;
 		}
 		try {
-			GlslMsl.Result r = GlslMsl.translate(vs.source, fs.source, p.bound);
+			GlslMsl.Result r = GlslMsl.translate(vs.source, fs.source, p.bound, Shade1201.shadeCommon());
 			try (Arena a = Arena.ofConfined()) {
 				MemorySegment err = a.allocate(4096);
 				p.vlib = Mm.libraryNew(ctx, Mm.cstr(a, r.vsMsl()), err.address(), 4096);
@@ -592,6 +618,7 @@ public final class MetalGL {
 			}
 			for (String s : r.samplers().keySet()) p.locations.putIfAbsent(s, p.locations.size());
 			p.values = new int[p.locations.size()][];
+			p.shadeLoc = r.shaded() ? p.locations.getOrDefault(ShadeTerrain.SHADE_UNIFORM, -1) : -1;
 			p.result = r;
 			p.log = "";
 		} catch (GlslMsl.Failure e) {
@@ -1442,6 +1469,10 @@ public final class MetalGL {
 		}
 		if (needConst) Mm.setBuf(ctx, 0, constBuf, 0, VB_CONST);
 
+		if (p.result.shaded()) {
+			if (p.shadeLoc >= 0) p.values[p.shadeLoc] = Shade1201.on ? SHADE_ON : SHADE_OFF;
+			Mm.shadeBind(ctx);
+		}
 		bindUniforms(p, p.result.vsBlock(), 0);
 		bindUniforms(p, p.result.fsBlock(), 1);
 		bindTextures(p, p.result.samplersVs(), 0);

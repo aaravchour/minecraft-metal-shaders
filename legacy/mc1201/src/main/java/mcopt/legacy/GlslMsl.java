@@ -50,7 +50,8 @@ final class GlslMsl {
 
 	/** What the program needs at draw time. Attribute and varying locations, sampler bindings, the two blocks. */
 	record Result(String vsMsl, String fsMsl, Map<String, Integer> attributes, Map<String, String> attributeTypes,
-	              Map<String, Integer> samplers, Block vsBlock, Block fsBlock, List<String> samplersVs, List<String> samplersFs) {
+	              Map<String, Integer> samplers, Block vsBlock, Block fsBlock, List<String> samplersVs, List<String> samplersFs,
+	              boolean shaded) {
 	}
 
 	static final class Failure extends Exception {
@@ -72,8 +73,14 @@ final class GlslMsl {
 
 	/**
 	 * @param bound the attribute locations given with glBindAttribLocation before the link
+	 * @param shadeCommon the 26.x shade_common.metal to light the chunk shaders with (ShadeTerrain), or null for none
 	 */
-	static Result translate(String vs, String fs, Map<String, Integer> bound) throws Failure {
+	static Result translate(String vs, String fs, Map<String, Integer> bound, String shadeCommon) throws Failure {
+		String[] shaded = shadeCommon != null ? ShadeTerrain.patchGlsl(vs, fs) : null;
+		if (shaded != null) {
+			vs = shaded[0];
+			fs = shaded[1];
+		}
 		// sampler bindings and varying locations, program-wide
 		Map<String, Integer> samplers = new LinkedHashMap<>();
 		for (String src : new String[] {vs, fs}) {
@@ -98,7 +105,8 @@ final class GlslMsl {
 		Block[] blocks = new Block[2];
 		String vsMsl = toMsl(vs2, true, blocks, 0);
 		String fsMsl = toMsl(fs2, false, blocks, 1);
-		return new Result(vsMsl, fsMsl, attributes, attributeTypes, samplers, blocks[0], blocks[1], samplersVs, samplersFs);
+		if (shaded != null) fsMsl = ShadeTerrain.patchMsl(fsMsl, shadeCommon);
+		return new Result(vsMsl, fsMsl, attributes, attributeTypes, samplers, blocks[0], blocks[1], samplersVs, samplersFs, shaded != null);
 	}
 
 	private static boolean isSampler(String type) {
