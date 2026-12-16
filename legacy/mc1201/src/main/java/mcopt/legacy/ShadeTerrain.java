@@ -113,7 +113,8 @@ final class ShadeTerrain {
 		if (sig < 0 || body < 0 || ret < body) throw new GlslMsl.Failure("shaded world: unexpected fragment shape\n" + fsMsl);
 		String params = ", constant ShadeFrame& mcoptF [[buffer(16)]], depth2d_array<float> mcoptShadow [[texture(16)]],"
 			+ " sampler mcoptCmp [[sampler(12)]], texture2d<half> mcoptLut [[texture(17)]], sampler mcoptLutS [[sampler(13)]],"
-			+ " constant ShadeLook& mcoptL [[buffer(17)]], texture2d<half> mcoptCloudShadow [[texture(23)]]";
+			+ " constant ShadeLook& mcoptL [[buffer(17)]], texture2d<half> mcoptCloudShadow [[texture(23)]],"
+			+ " texture2d<half> mcoptClouds [[texture(22)]]";
 		if (water != null) {
 			params += ", constant ShadeWaterParams& mcoptW [[buffer(23)]], texture2d<half> mcoptScene [[texture(18)]],"
 				+ " depth2d<float> mcoptDepth [[texture(19)]], texture2d<half> mcoptWaves [[texture(20)]], texture2d<float> mcoptHz [[texture(21)]],"
@@ -139,6 +140,13 @@ final class ShadeTerrain {
 			MCOPT_WATER
 			        lit = shadeLit(albedo, n, half(in.mcoptLight.y), half(in.mcoptLight.x), shadow, plant, plant, mcoptF);
 			        lit = shadeFogAir(lit, p, in.mcoptFog, mcoptLut, mcoptLutS, mcoptF);
+			        // terrain fading out at the render distance fades into the sky the sky pass draws, its clouds included
+			        // (sky.metal: clouds + sky x T); without it, far fogged hills and trees read as cloudless holes in the sky
+			        float edge = in.mcoptFog * (1.0 - mcoptF.fogColor.a);
+			        if (edge > 0.002) {
+			            float4 cl = shadeCloudsScreen(normalize(p), mcoptL, mcoptClouds);
+			            lit = mix(lit, cl.rgb + lit * cl.a, edge);
+			        }
 			        out.fragColor = float4(shadeFinish(lit, in.mcoptFog, mcoptF), alpha);
 			    }
 			""";
