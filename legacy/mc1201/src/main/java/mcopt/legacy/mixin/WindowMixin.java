@@ -24,6 +24,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class WindowMixin {
 	@Inject(method = "<init>", at = @At("RETURN"))
 	private void mm$init(CallbackInfo ci) {
+		// the settings screen's choices (config/mcopt.properties) before any shading class reads its switches
+		mcopt.metal.shade.ShadeSettings.load(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir());
 		MetalGL.init(((Window) (Object) this).getWindow(), true);
 	}
 

@@ -29,7 +29,7 @@ import net.minecraft.world.level.biome.Biomes;
  * and density and the lava's up-light; the End has a fixed ivory key light ("a dead star", 55 degrees up, shadowed), a
  * lavender ambient, a thin haze, the sky palette and the boss fight's thicker fog. ShadeFrame.horizon[0..7] carries the palette
  * (shade_dims.metal SHADE_DP_*), ShadeLook.dimTint the fog density, the lava sea level, the render-distance border and the
- * kind. 1.20.1 has no End flash (its light stays off) and no settings screen yet (every player gain 1). In the overworld: the
+ * kind. 1.20.1 has no End flash (its light stays off); the settings screen's gains (mcopt.shade.user.*) apply live. In the overworld: the
  * aurora (ShadeDims.overworld): how strong it is tonight from the biome's cold, the night's roll and the time and rain, and a
  * faint green in the night's ambient while it shows; ShadeLook.night.z carries it to the sky (sky.metal, shadeAurora).
  * -Dmcopt.shade.aurora: auto (default: clear nights in cold biomes, fainter in cool ones), always, rare, off. Render thread only.
@@ -63,13 +63,15 @@ final class Dims1201 {
 	private static float fogEnd = 96f, fogDensity, bossFogWeight;
 	private static boolean bossFog;
 	private static long lastNanos, startNanos, auroraNanos;
-	/** -Dmcopt.shade.aurora: 0 off, 1 auto, 2 always, 3 rare (DimsConfig.AURORA). */
-	private static final int AURORA = switch (System.getProperty("mcopt.shade.aurora", "auto").trim().toLowerCase(java.util.Locale.ROOT)) {
-		case "off", "false" -> 0;
-		case "always", "on", "true" -> 2;
-		case "rare" -> 3;
-		default -> 1;
-	};
+	/** mcopt.shade.aurora (live: the settings screen sets it): 0 off, 1 auto, 2 always, 3 rare (DimsConfig.AURORA). */
+	private static int auroraMode() {
+		return switch (System.getProperty("mcopt.shade.aurora", "auto").trim().toLowerCase(java.util.Locale.ROOT)) {
+			case "off", "false" -> 0;
+			case "always", "on", "true" -> 2;
+			case "rare" -> 3;
+			default -> 1;
+		};
+	}
 	private static float cold, aurora;
 	private static int sampleTick;
 
@@ -112,7 +114,7 @@ final class Dims1201 {
 		}
 		float[] warm = {1.0f, 0.9f, 0.8f};
 		for (int c = 0; c < 3; c++) amb[c] = 0.5f * amb[c] + 0.5f * warm[c];
-		setLuma(amb, NETHER_AMBIENT / E_REF);
+		setLuma(amb, NETHER_AMBIENT * user("netherLight") / E_REF);
 		float[] up = amb.clone();
 		scale(up, 0.85f); // the ceiling's light from above a little dimmer; lava fills from below (shader)
 		copy3(up, s.ambientSky);
@@ -121,14 +123,15 @@ final class Dims1201 {
 		copy3(amb, s.ambientAway);
 		Arrays.fill(s.light, 0f);
 		s.sunLight = false;
-		setLuma(fog, fogLuma * NETHER_FOG_GAIN / E_REF);
+		float glow = NETHER_FOG_GAIN * user("netherFogGlow");
+		setLuma(fog, fogLuma * glow / E_REF);
 		copy3(fog, s.horizon[0]);
 		float[] lavaC = {1.0f, 0.27f, 0.05f};
-		setLuma(lavaC, NETHER_LAVA_UP / E_REF * lava);
+		setLuma(lavaC, NETHER_LAVA_UP * user("lavaGlow") / E_REF * lava);
 		copy3(lavaC, s.horizon[1]);
-		setLuma(acc, fogLuma * NETHER_FOG_GAIN / E_REF);
+		setLuma(acc, fogLuma * glow / E_REF);
 		copy3(acc, s.horizon[2]);
-		fogDensity = NETHER_SIGMA / Math.max(fogEnd, 16f) * density;
+		fogDensity = NETHER_SIGMA / Math.max(fogEnd, 16f) * density * user("netherFog");
 		bossFog = false;
 	}
 
@@ -136,12 +139,13 @@ final class Dims1201 {
 		float[] key = srgbLin(0xC7B8FF);
 		float keyY = Math.max(luma(key), 1e-6f);
 		for (int c = 0; c < 3; c++) key[c] = 0.30f * key[c] / keyY + 0.70f;
-		scale(key, END_KEY / E_REF);
+		float light = user("endLight");
+		scale(key, END_KEY * light / E_REF);
 		copy3(key, s.light);
 		s.sunLight = true;
 		System.arraycopy(END_LIGHT, 0, s.lightDir, 0, 3);
 		float[] amb = srgbLin(0xB4A1E0);
-		float ambientY = END_AMBIENT / E_REF;
+		float ambientY = END_AMBIENT * light / E_REF;
 		setLuma(amb, ambientY);
 		copy3(amb, s.ambientSky);
 		float[] ground = amb.clone();
@@ -155,15 +159,16 @@ final class Dims1201 {
 		float[] fog = srgbLin(0x1A1030);
 		setLuma(fog, END_FOG / E_REF);
 		copy3(fog, s.horizon[0]);
-		putSky(s.horizon[2], 0x07050F, 1f);
-		putSky(s.horizon[3], 0x1C1230, 1f);
-		putSky(s.horizon[4], 0x9A6AFF, 1f);
-		putSky(s.horizon[5], 0x6AE0FF, 1f);
-		putSky(s.horizon[6], 0x6A3FA0, 0.7f); // the nebula a little fainter
-		putSky(s.horizon[7], 0x2F7F8F, 0.6f);
+		float sky = user("endSky");
+		putSky(s.horizon[2], 0x07050F, sky);
+		putSky(s.horizon[3], 0x1C1230, sky);
+		putSky(s.horizon[4], 0x9A6AFF, sky);
+		putSky(s.horizon[5], 0x6AE0FF, sky);
+		putSky(s.horizon[6], 0x6A3FA0, 0.7f * sky); // the nebula a little fainter
+		putSky(s.horizon[7], 0x2F7F8F, 0.6f * sky);
 		bossFog = Minecraft.getInstance().gui.getBossOverlay().shouldCreateWorldFog();
 		bossFogWeight += ((bossFog ? 1f : 0f) - bossFogWeight) * (1f - (float) Math.exp(-dt / 1.5f));
-		fogDensity = END_FOG_SIGMA * (1f + 0.5f * bossFogWeight);
+		fogDensity = END_FOG_SIGMA * user("endFog") * (1f + 0.5f * bossFogWeight);
 	}
 
 	/**
@@ -190,7 +195,8 @@ final class Dims1201 {
 		boolean snap = auroraNanos == 0;
 		float dt = snap ? 0f : Math.min((now - auroraNanos) * 1e-9f, 1f);
 		auroraNanos = now;
-		if (AURORA == 0) {
+		int mode = auroraMode();
+		if (mode == 0) {
 			aurora = 0f;
 			return;
 		}
@@ -203,7 +209,7 @@ final class Dims1201 {
 		int tonight = mcopt.metal.shade.dims.Aurora1201.tonight(day, clouds);
 		float chance = (tonight & mcopt.metal.shade.dims.Aurora1201.MILD) != 0 ? 1f : 0f;
 		float coldNight = (tonight & mcopt.metal.shade.dims.Aurora1201.COLD) != 0 ? 1f : 0f;
-		float want = switch (AURORA) {
+		float want = switch (mode) {
 			case 2 -> 1f;
 			case 3 -> cold * chance;
 			default -> Math.max(cold * coldNight, 0.5f * chance);
@@ -215,7 +221,7 @@ final class Dims1201 {
 		if (aurora > 1e-3f) {
 			float[] a = f.sky().ambientSky;
 			float l = 0.2126f * a[0] + 0.7152f * a[1] + 0.0722f * a[2];
-			float g = aurora * Math.max(l, 1e-5f) * 0.9f;
+			float g = aurora * user("auroraBrightness") * Math.max(l, 1e-5f) * 0.9f;
 			a[0] += g * 0.25f;
 			a[1] += g * 1.0f;
 			a[2] += g * 0.55f;
@@ -224,8 +230,13 @@ final class Dims1201 {
 
 	/** The aurora's ShadeLook fields: its strength (night.z) and the sky's slow clock its curtains drift on (clock2.x). */
 	static void packAurora(MemorySegment look) {
-		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, NIGHT + 8, aurora);
+		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, NIGHT + 8, aurora * user("auroraBrightness"));
 		look.set(ValueLayout.JAVA_FLOAT_UNALIGNED, CLOCK2, (float) (((System.nanoTime() - startNanos) * 1e-9) % 65536.0));
+	}
+
+	/** The settings screen's gain NAME (mcopt.shade.user.NAME), live. */
+	private static float user(String name) {
+		return mcopt.metal.shade.ShadeSettings.user(name);
 	}
 
 	private static float smooth(float e0, float e1, float x) {

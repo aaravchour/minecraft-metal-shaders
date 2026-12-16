@@ -175,7 +175,8 @@ public final class ShadeVl {
 		onScreen *= smoothstep(-0.02f, 0.08f, l[1]) * eye;
 		float surfaceRel = Double.isNaN(waterSurface) ? 4f : (float) (waterSurface - f.cameraY);
 		float canopyUp = 1f - (float) Math.exp(-dt / 1.5f), canopyDown = 1f - (float) Math.exp(-dt / 4f);
-		float userRays = 1f; // (26.x ShadeSettings.godrays: no settings screen on 1.20.1 yet)
+		// the settings screen's god rays (mcopt.shade.user.godrays, percent; 0 = none: no passes), live
+		float userRays = godrays();
 
 		b.clear();
 		put(b, vw, vh, width, height);
@@ -224,8 +225,18 @@ public final class ShadeVl {
 		put(b, 1.5f, 12f, 0f, VlConfig.live("mcopt.shade.vl.crepReproj", 1f));
 		put(b, 0f, 0f, 0f, Math.max(0f, Math.min(1f, VlConfig.live("mcopt.shade.vl.spatial", 0.3f))));
 		put(b, 0.2f, 0f, 0f, 0f);
-		if (userWater <= 0f) return false;
+		if (userRays <= 0f || userWater <= 0f) return false;
 		return strength > 1e-3f || canopyMist > 1e-6f || f.underwater;
+	}
+
+	private static float godrays() {
+		String v = System.getProperty("mcopt.shade.user.godrays");
+		if (v == null) return 1f;
+		try {
+			return Math.max(0f, Math.min(2f, Float.parseFloat(v.trim()) / 100f));
+		} catch (NumberFormatException e) {
+			return 1f;
+		}
 	}
 
 	private static float eyeLight(ShadeFrame f) {

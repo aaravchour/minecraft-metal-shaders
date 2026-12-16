@@ -42,6 +42,8 @@ def sharedJava = tasks.register('sharedJava', Sync) {
 			'mcopt/metal/shade/clouds/CloudParams.java', 'mcopt/metal/shade/clouds/CloudConfig.java', 'mcopt/metal/shade/clouds/CloudWeather.java',
 			// the aurora's nights (Aurora1201)
 			'mcopt/metal/shade/dims/AuroraNights.java',
+			// the settings screen's options and their language (Options1201, ShadeScreen1201)
+			'mcopt/metal/shade/ShadeOption.java', 'mcopt/metal/shade/ShadeLang.java',
 			'mcopt/metal/shade/Live.java', 'mcopt/metal/shade/Look2.java',
 			// the light shafts' settings (ShadeVl's 1.20.1 port packs their parameters)
 			'mcopt/metal/shade/vl/VlConfig.java'
