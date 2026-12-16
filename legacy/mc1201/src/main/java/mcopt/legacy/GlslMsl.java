@@ -105,7 +105,7 @@ final class GlslMsl {
 		Block[] blocks = new Block[2];
 		String vsMsl = toMsl(vs2, true, blocks, 0);
 		String fsMsl = toMsl(fs2, false, blocks, 1);
-		if (shaded != null) fsMsl = ShadeTerrain.patchMsl(fsMsl, shadeCommon);
+		if (shaded != null) fsMsl = ShadeTerrain.patchMsl(fsMsl, shadeCommon, ShadeTerrain.isChunk(vs) ? Shade1201.waterLibrary() : null);
 		return new Result(vsMsl, fsMsl, attributes, attributeTypes, samplers, blocks[0], blocks[1], samplersVs, samplersFs, shaded != null);
 	}
 

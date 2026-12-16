@@ -42,7 +42,11 @@ def sharedJava = tasks.register('sharedJava', Sync) {
 sourceSets.main.java.srcDir(sharedJava)
 
 processResources {
-	from("$shared/resources") { include 'mcopt/shade/shade_common.metal' }
+	from("$shared/resources") {
+		// the shading library; the water module and what it reads of the art layer, clouds and dims libraries
+		include 'mcopt/shade/shade_common.metal', 'mcopt/shade/shade_look.metal', 'mcopt/shade/shade_clouds.metal', 'mcopt/shade/shade_m2.metal',
+			'mcopt/shade/shade_dims.metal', 'mcopt/shade/water.metal'
+	}
 	inputs.property 'version', project.version
 	filesMatching('fabric.mod.json') { expand 'version': project.version }
 }

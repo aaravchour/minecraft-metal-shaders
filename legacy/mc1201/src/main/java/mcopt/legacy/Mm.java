@@ -35,7 +35,7 @@ final class Mm {
 	private static final MethodHandle INIT, DEVICE_NAME, SET_VSYNC, RELEASE, BUFFER_NEW, BUFFER_CONTENTS, TEXTURE_NEW, SAMPLER_NEW,
 		DEPTH_STATE_NEW, LIBRARY_NEW, FUNCTION, PIPELINE_NEW, BEGIN_FRAME, PASS_BEGIN, PASS_END, SET_STATE, SET_BYTES, SET_BUF,
 		SET_TEX, DRAW_INDEXED, COPY_BUF_TO_TEX, COPY_TEX, COPY_TEX_TO_BUF, FLUSH_WAIT, PRESENT,
-		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER;
+		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER, WATER_INIT, WATER_PARAMS, WATER_CAPTURE;
 
 	static {
 		Path lib = extract();
@@ -78,6 +78,9 @@ final class Mm {
 		SHADE_BIND = v(linker, lookup, "mm_shade_bind", JAVA_LONG);
 		SHADE_SKY = v(linker, lookup, "mm_shade_sky", JAVA_LONG);
 		SHADOW_INIT = h(linker, lookup, "mm_shadow_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_INT);
+		WATER_INIT = h(linker, lookup, "mm_water_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT);
+		WATER_PARAMS = v(linker, lookup, "mm_water_params", JAVA_LONG, JAVA_LONG);
+		WATER_CAPTURE = v(linker, lookup, "mm_water_capture", JAVA_LONG, JAVA_LONG, JAVA_LONG);
 		SHADOW_RENDER = v(linker, lookup, "mm_shadow_render", JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_FLOAT, JAVA_FLOAT);
 	}
 
@@ -371,6 +374,31 @@ final class Mm {
 	static int shadowInit(long ctx, long source, int resolution, MemorySegment err) {
 		try {
 			return (int) SHADOW_INIT.invokeExact(ctx, source, resolution, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** 0 on success. */
+	static int waterInit(long ctx, MemorySegment err) {
+		try {
+			return (int) WATER_INIT.invokeExact(ctx, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void waterParams(long ctx, long params) {
+		try {
+			WATER_PARAMS.invokeExact(ctx, params);
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void waterCapture(long ctx, long color, long depth) {
+		try {
+			WATER_CAPTURE.invokeExact(ctx, color, depth);
 		} catch (Throwable t) {
 			throw fail(t);
 		}

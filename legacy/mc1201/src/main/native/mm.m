@@ -73,6 +73,13 @@ typedef struct {
 	id<MTLRenderPipelineState> casterSolid, casterCutout;
 	id<MTLBuffer> quadIndices;
 	int shadowRes;
+	// the 26.x water's inputs (mm_water_*): the opaque scene and its depth (26.x reversed: 1 - GL's) copied at the switch to
+	// translucent terrain, 1x1 stand-ins, and water.metal's ShadeWaterParams (176 bytes; state.x = copies valid this frame)
+	id<MTLTexture> sceneCopy, depthCopy, dummyColor, dummyDepth, dummyHz;
+	id<MTLRenderPipelineState> flipPso;
+	id<MTLDepthStencilState> depthAlways;
+	float waterParams[44];
+	int waterValid;
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -414,6 +421,7 @@ int mm_shade_init(MM *c, const char *lutSource, const char *skySource, char *err
 void *mm_shade_frame(MM *c) {
 	if (!c->shade) return NULL;
 	c->shadeSlot = (c->shadeSlot + 1) % MM_FRAMES;
+	c->waterValid = 0; // last frame's copies are stale
 	id<MTLBuffer> b = c->shadeFrames[c->shadeSlot];
 	if (c->shadowMap) mc_shade_set(b, 0, c->shadowMap, c->shadowCompare);
 	else mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
@@ -427,7 +435,18 @@ void mm_shade_lut(MM *c) {
 
 // Binds the frame, the LUT and the shadow map to the open render encoder (buffer 16, textures 16-17, samplers 12-13).
 void mm_shade_bind(MM *c) {
-	if (c->shade && c->enc->render) mc_shade_bind_render(c->enc->render);
+	id<MTLRenderCommandEncoder> r = c->enc->render;
+	if (!c->shade || !r) return;
+	mc_shade_bind_render(r);
+	if (c->dummyColor) { // the water's inputs (water.metal): copies only once this frame's exist
+		int valid = c->waterValid && c->sceneCopy && c->depthCopy;
+		c->waterParams[8] = valid ? 1.0f : 0.0f;
+		[r setFragmentTexture:valid ? c->sceneCopy : c->dummyColor atIndex:18];
+		[r setFragmentTexture:valid ? c->depthCopy : c->dummyDepth atIndex:19];
+		[r setFragmentTexture:c->dummyColor atIndex:20];
+		[r setFragmentTexture:c->dummyHz atIndex:21];
+		[r setFragmentBytes:c->waterParams length:sizeof c->waterParams atIndex:23];
+	}
 }
 
 // The atmosphere over the whole open pass (an RGBA8 target, with or without depth: depth neither tested nor written).
@@ -555,5 +574,88 @@ void mm_shadow_render(MM *c, int layer, const void *cascade, const uint8_t *draw
 			}
 		}
 		[r endEncoding];
+	}
+}
+
+// ---- the water's scene copy ------------------------------------------------------------------------------------------------
+// The 26.x mcwater.m copies the attachments with a blit; its shaders read depth reversed (1 near), the 1.20.1 renderer's
+// is GL's (0 near), so the depth copy is drawn here as 1 - depth instead (a full-screen pass writing the fragment depth).
+static const char *FLIP_SOURCE =
+	"#include <metal_stdlib>\n"
+	"using namespace metal;\n"
+	"struct V { float4 p [[position]]; };\n"
+	"vertex V flip_vs(uint vid [[vertex_id]]) { V o; o.p = float4(vid == 1 ? 3.0 : -1.0, vid == 2 ? 3.0 : -1.0, 0.0, 1.0); return o; }\n"
+	"struct F { float d [[depth(any)]]; };\n"
+	"fragment F flip_fs(V in [[stage_in]], depth2d<float> src [[texture(0)]]) {\n"
+	"  F o; o.d = 1.0 - src.read(uint2(in.p.xy)); return o; }\n";
+
+static id<MTLTexture> newTex(id<MTLDevice> dev, MTLPixelFormat f, NSUInteger w, NSUInteger h, MTLTextureUsage usage) {
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:w height:h mipmapped:NO];
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = usage;
+	return [dev newTextureWithDescriptor:td];
+}
+
+int mm_water_init(MM *c, char *err, int errLen) {
+	@autoreleasepool {
+		id<MTLDevice> dev = c->mc->device;
+		NSError *e = nil;
+		id<MTLLibrary> lib = [[dev newLibraryWithSource:@(FLIP_SOURCE) options:nil error:&e] autorelease];
+		if (!lib) { copyErr(e, err, errLen); return -1; }
+		MTLRenderPipelineDescriptor *pd = [[MTLRenderPipelineDescriptor new] autorelease];
+		pd.vertexFunction = [[lib newFunctionWithName:@"flip_vs"] autorelease];
+		pd.fragmentFunction = [[lib newFunctionWithName:@"flip_fs"] autorelease];
+		pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		c->flipPso = [dev newRenderPipelineStateWithDescriptor:pd error:&e];
+		if (!c->flipPso) { copyErr(e, err, errLen); return -1; }
+		MTLDepthStencilDescriptor *dd = [[MTLDepthStencilDescriptor new] autorelease];
+		dd.depthCompareFunction = MTLCompareFunctionAlways;
+		dd.depthWriteEnabled = YES;
+		c->depthAlways = [dev newDepthStencilStateWithDescriptor:dd];
+		c->dummyColor = newTex(dev, MTLPixelFormatRGBA8Unorm, 1, 1, MTLTextureUsageShaderRead);
+		c->dummyDepth = newTex(dev, MTLPixelFormatDepth32Float, 1, 1, MTLTextureUsageShaderRead);
+		c->dummyHz = newTex(dev, MTLPixelFormatR32Float, 1, 1, MTLTextureUsageShaderRead);
+		return 0;
+	}
+}
+
+// This frame's ShadeWaterParams (water.metal; 176 bytes; state.x is set here).
+void mm_water_params(MM *c, const float *p) {
+	memcpy(c->waterParams, p, sizeof c->waterParams);
+}
+
+// Copies colour (RGBA8, as is) and depth (as 1 - depth) of the targets the world draws into; between passes.
+void mm_water_capture(MM *c, void *colorTex, void *depthTex) {
+	id<MTLTexture> color = (id<MTLTexture>) colorTex, depth = (id<MTLTexture>) depthTex;
+	if (!c->flipPso || !color || !depth || depth.pixelFormat != MTLPixelFormatDepth32Float) return;
+	@autoreleasepool {
+		id<MTLDevice> dev = c->mc->device;
+		if (!c->sceneCopy || c->sceneCopy.width != color.width || c->sceneCopy.height != color.height || c->sceneCopy.pixelFormat != color.pixelFormat) {
+			[c->sceneCopy release];
+			c->sceneCopy = newTex(dev, color.pixelFormat, color.width, color.height, MTLTextureUsageShaderRead);
+			c->sceneCopy.label = @"mcopt water: scene copy";
+		}
+		if (!c->depthCopy || c->depthCopy.width != depth.width || c->depthCopy.height != depth.height) {
+			[c->depthCopy release];
+			c->depthCopy = newTex(dev, MTLPixelFormatDepth32Float, depth.width, depth.height, MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
+			c->depthCopy.label = @"mcopt water: depth copy (reversed)";
+		}
+		id<MTLCommandBuffer> cb = mc_frame_cmd(c->enc);
+		id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+		b.label = @"mcopt water: scene copy";
+		[b copyFromTexture:color toTexture:c->sceneCopy];
+		[b endEncoding];
+		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		rp.depthAttachment.texture = c->depthCopy;
+		rp.depthAttachment.loadAction = MTLLoadActionDontCare;
+		rp.depthAttachment.storeAction = MTLStoreActionStore;
+		id<MTLRenderCommandEncoder> r = [cb renderCommandEncoderWithDescriptor:rp];
+		r.label = @"mcopt water: depth copy";
+		[r setRenderPipelineState:c->flipPso];
+		[r setDepthStencilState:c->depthAlways];
+		[r setFragmentTexture:depth atIndex:0];
+		[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+		[r endEncoding];
+		c->waterValid = 1;
 	}
 }

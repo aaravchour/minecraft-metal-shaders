@@ -15,6 +15,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,6 +35,11 @@ abstract class LevelRendererMixin {
 	private void mcopt$shadeEnd(PoseStack poseStack, float partialTick, long nanos, boolean outline, Camera camera, GameRenderer gameRenderer,
 	                            LightTexture lightTexture, Matrix4f projection, CallbackInfo ci) {
 		Shade1201.endLevel();
+	}
+
+	@Inject(method = "renderChunkLayer", at = @At("HEAD"))
+	private void mcopt$waterCopy(RenderType type, PoseStack poseStack, double x, double y, double z, Matrix4f projection, CallbackInfo ci) {
+		Shade1201.beforeChunkLayer(type);
 	}
 
 	@Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)

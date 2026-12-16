@@ -38,6 +38,11 @@ final class ShadeTerrain {
 	}
 
 	/** {vs, fs} with the shading inputs, or null if this program is none of the shaders lit this way. */
+	/** Whether this program's sources are the chunk shaders' (the ones that draw water). */
+	static boolean isChunk(String vs) {
+		return vs.contains("uniform vec3 ChunkOffset;");
+	}
+
 	static String[] patchGlsl(String vs, String fs) {
 		if (!fs.contains(FS_FOG) || !vs.contains("in vec3 Normal;") || !vs.contains("in ivec2 UV2;")) return null;
 		boolean chunk = vs.contains("uniform vec3 ChunkOffset;") && vs.contains(VS_LIGHT) && vs.contains("vec3 pos = Position + ChunkOffset;");
@@ -95,8 +100,12 @@ final class ShadeTerrain {
 		return at < 0 ? src : src.substring(0, at) + decls + "\n" + src.substring(at);
 	}
 
-	/** The fragment's MSL (SPIRV-Cross) with the 26.x lighting at its end; throws if its shape isn't the expected one. */
-	static String patchMsl(String fsMsl, String shadeCommon) throws GlslMsl.Failure {
+	/**
+	 * The fragment's MSL (SPIRV-Cross) with the 26.x lighting at its end; throws if its shape isn't the expected one. water:
+	 * the shade library with the 26.x water module (Shade1201.waterLibrary) for the chunk shaders (the water sprite's pixels go
+	 * through mm_water), or null.
+	 */
+	static String patchMsl(String fsMsl, String shadeCommon, String water) throws GlslMsl.Failure {
 		String head = "fragment main0_out main0(";
 		int sig = fsMsl.indexOf(head);
 		int body = sig < 0 ? -1 : fsMsl.indexOf(")\n{", sig);
@@ -104,6 +113,11 @@ final class ShadeTerrain {
 		if (sig < 0 || body < 0 || ret < body) throw new GlslMsl.Failure("shaded world: unexpected fragment shape\n" + fsMsl);
 		String params = ", constant ShadeFrame& mcoptF [[buffer(16)]], depth2d_array<float> mcoptShadow [[texture(16)]],"
 			+ " sampler mcoptCmp [[sampler(12)]], texture2d<half> mcoptLut [[texture(17)]], sampler mcoptLutS [[sampler(13)]]";
+		if (water != null) {
+			params += ", constant ShadeWaterParams& mcoptW [[buffer(23)]], texture2d<half> mcoptScene [[texture(18)]],"
+				+ " depth2d<float> mcoptDepth [[texture(19)]], texture2d<half> mcoptWaves [[texture(20)]], texture2d<float> mcoptHz [[texture(21)]],"
+				+ " float4 mcoptFrag [[position]]";
+		}
 		String tail = """
 			    if (in.mcoptFog >= 0.0 && mcoptF.flags.x == SHADE_DIM_OVERWORLD) {
 			        float4 c = out.fragColor;
@@ -117,11 +131,25 @@ final class ShadeTerrain {
 			        if (dot(nf, p) > 0.0) nf = -nf; // toward the camera: two-sided quads (plants, capes) light their seen side
 			        half3 n = half3(nf);
 			        half shadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, n, plant);
-			        float3 lit = shadeLit(albedo, n, half(in.mcoptLight.y), half(in.mcoptLight.x), shadow, plant, plant, mcoptF);
+			        float3 lit;
+			        float alpha = c.a;
+			MCOPT_WATER
+			        lit = shadeLit(albedo, n, half(in.mcoptLight.y), half(in.mcoptLight.x), shadow, plant, plant, mcoptF);
 			        lit = shadeFogAir(lit, p, in.mcoptFog, mcoptLut, mcoptLutS, mcoptF);
-			        out.fragColor = float4(shadeFinish(lit, in.mcoptFog, mcoptF), c.a);
+			        out.fragColor = float4(shadeFinish(lit, in.mcoptFog, mcoptF), alpha);
 			    }
 			""";
-		return shadeCommon + "\n" + fsMsl.substring(0, body) + params + fsMsl.substring(body, ret) + tail + fsMsl.substring(ret);
+		// the water sprite's pixels (once the scene behind is copied): the 26.x water, opaque (it draws what is behind itself)
+		tail = tail.replace("MCOPT_WATER\n", water == null ? "" : """
+			        int sprite = mm_water_sprite(in.texCoord0, mcoptW);
+			        if (sprite > 0 && mcoptW.state.x > 0.5) {
+			            half wshadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, half3(0.0h, 1.0h, 0.0h), false);
+			            lit = mm_water(sprite, p, nf, in.texCoord0, mcoptFrag, half3(saturate(in.vertexColor.rgb)), half(in.mcoptLight.y),
+			                           half(in.mcoptLight.x), wshadow, mcoptF, mcoptW, mcoptLut, mcoptLutS, mcoptScene, mcoptDepth, mcoptWaves, mcoptHz);
+			            alpha = 1.0;
+			        } else
+			""");
+		return (water != null ? water : shadeCommon) + "\n" + fsMsl.substring(0, body) + params + fsMsl.substring(body, ret) + tail
+			+ fsMsl.substring(ret);
 	}
 }

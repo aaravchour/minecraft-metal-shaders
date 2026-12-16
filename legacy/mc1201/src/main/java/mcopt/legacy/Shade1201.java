@@ -29,6 +29,13 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.FluidTags;
+import java.lang.foreign.ValueLayout;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 
@@ -45,7 +52,11 @@ public final class Shade1201 {
 	private static final LegacyFrame FRAME = new LegacyFrame();
 	private static final boolean SHADOWS = Boolean.parseBoolean(System.getProperty("mcopt.shade.shadows", "true"));
 	private static Shadow1201 shadows;
-	private static String shadeCommon;
+	private static String shadeCommon, waterLibrary;
+	private static final boolean WATER = Boolean.parseBoolean(System.getProperty("mcopt.shade.water", "true"));
+	/** water.metal ShadeWaterParams, packed per frame (state.x is set natively). */
+	private static final MemorySegment WATER_PARAMS = Arena.global().allocate(176, 16);
+	private static final float[] STILL = new float[4], FLOW = new float[4];
 	/** This frame is shaded: overworld, frame packed. Read by MetalGL per chunk draw (McoptShade) and by the sky hook. */
 	static volatile boolean on;
 	/** For ClientLevel.getShade: vanilla's per-face darkening off while the shading lights faces itself. */
@@ -77,10 +88,31 @@ public final class Shade1201 {
 				if (Mm.shadowInit(ctx, Mm.cstr(a, resource("/mcopt/legacy/shadow.metal")), Shadow1201.RES, err) == 0) shadows = new Shadow1201();
 				else LOG.error("[Metal Shaders] the shadow map didn't build, no shadows: {}", err.getString(0));
 			}
-			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {})", shadows != null ? "on" : "off");
+			if (WATER) {
+				err.setString(0, "");
+				if (Mm.waterInit(ctx, err) == 0) {
+					// the 26.x water module on the M1 path: what it needs of the art layer, clouds and dims libraries (null look),
+					// without screen-space reflections (no depth pyramid yet) or the baked waves (analytic waves instead)
+					StringBuilder w = new StringBuilder("#define SHADE_WATER 1\n#define SHADE_CAUSTICS 1\n#define SHADE_FOAM 1\n");
+					for (String part : new String[] {"/mcopt/shade/shade_common.metal", "/mcopt/shade/shade_look.metal", "/mcopt/shade/shade_clouds.metal",
+						"/mcopt/shade/shade_m2.metal", "/mcopt/shade/shade_dims.metal", "/mcopt/shade/water.metal", "/mcopt/legacy/water.metal"}) {
+						w.append(resource(part)).append('\n');
+					}
+					waterLibrary = w.toString();
+				} else {
+					LOG.error("[Metal Shaders] the water didn't build, vanilla-lit water: {}", err.getString(0));
+				}
+			}
+			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {}, water {})", shadows != null ? "on" : "off",
+				waterLibrary != null ? "on" : "off");
 		} catch (Throwable t) {
 			LOG.error("[Metal Shaders] the shading didn't start, vanilla look", t);
 		}
+	}
+
+	/** The chunk shaders' library with the 26.x water module (ShadeTerrain), or null without the water. */
+	static String waterLibrary() {
+		return waterLibrary;
 	}
 
 	/** shade_common.metal for the chunk shaders while the shading runs, else null (GlslMsl leaves them vanilla). */
@@ -152,9 +184,54 @@ public final class Shade1201 {
 		boolean shadowed = overworld && shadows != null && shadows.prepare(f, camera.getLookVector());
 		if (!shadowed) f.shadows = false;
 		f.pack(MemorySegment.ofAddress(address).reinterpret(LegacyFrame.SIZE));
+		if (waterLibrary != null) waterParams(mc, level, camera, fluid, f.rain);
 		if (shadowed) shadows.render();
 		MetalGL.shadeLut();
 		on = overworld;
+	}
+
+	/** Packs water.metal's ShadeWaterParams for this frame: the water sprites, the surface above an eye under water, weather. */
+	private static void waterParams(Minecraft mc, ClientLevel level, Camera camera, FogType fluid, float rain) {
+		TextureAtlas atlas = mc.getModelManager().getAtlas(TextureAtlas.LOCATION_BLOCKS);
+		rect(atlas.getSprite(new ResourceLocation("block/water_still")), STILL);
+		rect(atlas.getSprite(new ResourceLocation("block/water_flow")), FLOW);
+		MemorySegment p = WATER_PARAMS;
+		p.fill((byte) 0);
+		for (int i = 0; i < 4; i++) {
+			p.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 4L * i, STILL[i]);
+			p.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 16 + 4L * i, FLOW[i]);
+		}
+		float surfaceY = 0f;
+		if (fluid == FogType.WATER) { // the surface above the eye: the top of the water column the camera is in
+			BlockPos.MutableBlockPos b = camera.getBlockPosition().mutable();
+			for (int i = 0; i < 64 && level.getFluidState(b).is(FluidTags.WATER); i++) b.move(0, 1, 0);
+			b.move(0, -1, 0);
+			surfaceY = (float) (b.getY() + level.getFluidState(b).getHeight(level, b) - camera.getPosition().y);
+		}
+		float[] v = {
+			0f, surfaceY, rain, 0f,       // state: x set natively, y surface above the eye, z wetness, w no baked waves
+			1f, 0f, 1f, 1f,              // tune: waves, screen reflections off, reflections, caustics
+			0f, 0.45f, 0.5f, 1f,         // swell (its code isn't compiled in)
+			-1f, 0.75f, 0.55f, 2f,       // swell2: no open-water map, mirror calm, calm, ripple (the 26.x defaults)
+			0.45f, 1.5f, 0.3f, 0f,       // swell3: swell share, glitter, glint sharpness, no reflection reprojection
+			0f, 0f, 0f, 0f,              // rhist: off
+			0f, 1f, 0f, 2.5f,            // mirror: x off, reflection filter, no panorama, caustics' gain from above
+			0f, 0f, 0f, 0f,              // far water: off
+			0f, 0f, 1f, 0f};             // drift: none
+		for (int i = 0; i < v.length; i++) p.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 32 + 4L * i, v[i]);
+		MetalGL.waterParams(p.address());
+	}
+
+	private static void rect(TextureAtlasSprite s, float[] out) {
+		out[0] = s.getU0();
+		out[1] = s.getV0();
+		out[2] = s.getU1();
+		out[3] = s.getV1();
+	}
+
+	/** LevelRenderer.renderChunkLayer HEAD: before translucent terrain, the water's copy of the opaque scene. */
+	public static void beforeChunkLayer(RenderType type) {
+		if (on && waterLibrary != null && type == RenderType.translucent()) MetalGL.waterCapture();
 	}
 
 	/** LevelRenderer.renderLevel RETURN: what follows (the hand, the GUI) keeps vanilla's look. */

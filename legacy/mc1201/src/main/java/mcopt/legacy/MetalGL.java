@@ -327,6 +327,23 @@ public final class MetalGL {
 		Mm.shadowRender(ctx, layer, cascade.address(), draws.address(), n, atlas, slope, clamp);
 	}
 
+	/**
+	 * The water's copies of the opaque scene (Shade1201, before translucent terrain): ends the pass on the current draw
+	 * target, copies its colour and depth (mm.m mm_water_capture); the next draw reopens the pass with them loaded.
+	 */
+	public static void waterCapture() {
+		ensureFrame();
+		long cm = mtl(colorOf(drawFbo)), dm = mtl(depthOf(drawFbo));
+		if (cm == 0 || dm == 0) return;
+		endPass();
+		Mm.waterCapture(ctx, cm, dm);
+	}
+
+	/** This frame's water.metal ShadeWaterParams (176 bytes at params). */
+	static void waterParams(long params) {
+		Mm.waterParams(ctx, params);
+	}
+
 	/** The shaded sky over the current draw target (LevelRenderer.renderSky). */
 	static void shadeSky() {
 		ensureFrame();
