@@ -3,6 +3,6 @@
 	"minVersion": "0.8",
 	"package": "mcopt.legacy.mixin",
 	"compatibilityLevel": "JAVA_21",
-	"client": ["ClientLevelMixin", "GlStateManagerMixin", "LevelRendererMixin", "RenderSystemMixin", "WindowMixin"],
+	"client": ["ClientLevelMixin", "GlStateManagerMixin", "LevelRendererAccess", "LevelRendererMixin", "RenderSystemMixin", "VertexBufferAccess", "WindowMixin"],
 	"injectors": {"defaultRequire": 1}
 }

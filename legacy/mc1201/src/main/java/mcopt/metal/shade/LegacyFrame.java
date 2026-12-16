@@ -21,7 +21,7 @@ import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
  * 1.20.1: struct ShadeFrame (the 26.x shade_common.metal, 1024 bytes) as the 26.x M1 shading fills it: the camera, the sun and
  * moon, the atmosphere's light from the shared ShadeSky model, fog and an eye-adapted exposure. Offsets as in the 26.x
  * ShadeFrame.java (no game types here; mcopt.legacy.Shade1201 reads the game). In this package for ShadeSky.Sky's
- * package-private accessors. Fields the 1.20.1 port doesn't drive yet (shadows, TAA, weather lines, dev bits) stay at the
+ * package-private accessors. Fields the 1.20.1 port doesn't drive yet (TAA, weather lines, dev bits) stay at the
  * values meaning "off".
  */
 public final class LegacyFrame {
@@ -50,6 +50,11 @@ public final class LegacyFrame {
 	/** The game's fog colour (sRGB) and how much it replaces the atmosphere (1 under water, in lava, with blindness). */
 	public final float[] fogColor = new float[4];
 	public float fogStart, fogEnd = 1e6f, skyColorR = 0.5f, skyColorG = 0.7f, skyColorB = 1f;
+	/** The sun's shadow map (mcopt.metal.shade.shadow.Shadow1201): on, its two cascades (camera-relative world to light clip,
+	 * column-major) and its texel sizes in blocks. */
+	public boolean shadows;
+	public final float[] shadowMatrices = new float[32];
+	public float shadowTexelUv = 1f / 2048f, shadowTexel0 = 1f / 32f, shadowTexel1 = 1f / 8f, shadowNear = 32f, shadowFar = 128f;
 
 	// ---- derived ----
 	private final Matrix4f viewProj = new Matrix4f(), invViewProj = new Matrix4f(), prevViewProj = new Matrix4f();
@@ -58,11 +63,12 @@ public final class LegacyFrame {
 	private final ShadeSky.Result sky = new ShadeSky.Result();
 	private final double[] dir = new double[3];
 	private final float[] matrix = new float[16];
-	private float exposure, sunIntensity, moonIntensity, mie;
+	private float exposure, sunIntensity, moonIntensity, mie, phase;
 	private long lastNanos;
 
-	/** Recomputes the sun, the atmosphere and the exposure (adapting over ShadeSky.ADAPT_SECONDS), then packs into out. */
-	public void update(MemorySegment out) {
+	/** Recomputes the sun, the atmosphere and the exposure (adapting over ShadeSky.ADAPT_SECONDS); then lightDir is this
+	 * frame's and pack writes it all. */
+	public void prepare() {
 		long now = System.nanoTime();
 		boolean snap = this.lastNanos == 0;
 		float dt = snap ? 0f : Math.min((now - this.lastNanos) * 1e-9f, 1f);
@@ -91,7 +97,17 @@ public final class LegacyFrame {
 		this.prevViewProj.set(this.viewProj);
 		this.reversed.mul(this.view, this.viewProj);
 		this.viewProj.invert(this.invViewProj);
-		pack(out, phase);
+		this.phase = phase;
+	}
+
+	/** Unit world direction toward the light that shades and shadows this frame: the sun, or the moon at night. */
+	public float[] lightDir() {
+		return this.sky.lightDir;
+	}
+
+	/** Writes the frame prepared last (struct ShadeFrame) into out. */
+	public void pack(MemorySegment out) {
+		pack(out, this.phase);
 	}
 
 	/** The 26.x ShadeFrame.updateAtmosphere's eye adaptation, without the art layer's lifts (Natural lighting, cave grade). */
@@ -119,8 +135,12 @@ public final class LegacyFrame {
 		mat(b, VIEW_PROJ, this.viewProj);
 		mat(b, INV_VIEW_PROJ, this.invViewProj);
 		mat(b, PREV_VIEW_PROJ, this.prevViewProj);
-		mat(b, SHADOW_VIEW_PROJ, this.identity);
-		mat(b, SHADOW_VIEW_PROJ + 64, this.identity);
+		if (this.shadows) {
+			for (int i = 0; i < 32; i++) b.set(JAVA_FLOAT_UNALIGNED, SHADOW_VIEW_PROJ + 4L * i, this.shadowMatrices[i]);
+		} else {
+			mat(b, SHADOW_VIEW_PROJ, this.identity);
+			mat(b, SHADOW_VIEW_PROJ + 64, this.identity);
+		}
 		double bx = Math.floor(this.cameraX), by = Math.floor(this.cameraY), bz = Math.floor(this.cameraZ);
 		put4(b, CAMERA_BLOCK, (float) bx, (float) by, (float) bz, 1f);
 		put4(b, CAMERA_FRACT, (float) (this.cameraX - bx), (float) (this.cameraY - by), (float) (this.cameraZ - bz), (float) (this.cameraY - 63));
@@ -142,8 +162,9 @@ public final class LegacyFrame {
 		put4(b, SKY_COLOR, this.skyColorR, this.skyColorG, this.skyColorB, 1f - this.rain);
 		put3(b, ZENITH_COLOR, this.sky.zenith, 1f);
 		for (int i = 0; i < 8; i++) put3(b, HORIZON + 16 * i, this.sky.horizon[i], 0f);
-		put4(b, CASCADE_SPLITS, 32f, 128f, 1f / 32f, 1f / 8f);
-		put4(b, SHADOW_PARAMS, 1f / 2048f, 2048f, 0.00015f, 1.5f);
+		// ShadowPass.splits: the distance each cascade covers inside its blend band (near pushed 40% ahead, far lagging an eighth)
+		put4(b, CASCADE_SPLITS, (0.85f - 0.4f) * this.shadowNear, (0.85f - 0.125f) * this.shadowFar, this.shadowTexel0, this.shadowTexel1);
+		put4(b, SHADOW_PARAMS, this.shadowTexelUv, 1f / this.shadowTexelUv, 0f, 1.5f);
 		put4(b, SCREEN, this.width, this.height, 1f / this.width, 1f / this.height);
 		float dayTime = (float) (this.sunAngle / (2 * Math.PI) - Math.floor(this.sunAngle / (2 * Math.PI)));
 		put4(b, TIME, dayTime, this.gameTimeSeconds, this.exposure, this.partialTick);
@@ -153,6 +174,7 @@ public final class LegacyFrame {
 		put3(b, AMBIENT_AWAY, this.sky.ambientAway, 0f);
 		b.set(JAVA_INT_UNALIGNED, FLAGS, this.dimension);
 		b.set(JAVA_INT_UNALIGNED, FLAGS + 4, this.fogType);
+		b.set(JAVA_INT_UNALIGNED, FLAGS + 8, this.shadows ? 1 : 0);
 		b.set(JAVA_INT_UNALIGNED, FLAGS2, this.frameIndex);
 		b.set(JAVA_INT_UNALIGNED, FLAGS2 + 4, this.fogType == FOG_WATER ? 1 : 0);
 		b.set(JAVA_INT_UNALIGNED, FLAGS2 + 8, 2);

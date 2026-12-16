@@ -302,6 +302,31 @@ public final class MetalGL {
 		Mm.shadeLut(ctx);
 	}
 
+	/**
+	 * The Metal buffer and byte offset (out[0], out[1]) holding GL buffer name's data, for draws that read it outside GL (the
+	 * shadow casters); false if it has none. Marks it read by the GPU, so a later map writes to a copy.
+	 */
+	public static boolean bufferStorage(int name, long[] out) {
+		Buf b = BUFFERS.get(name);
+		if (b == null || b.cur == null) return false;
+		b.cur.gpuUsed = true;
+		out[0] = b.cur.buf;
+		out[1] = b.cur.off;
+		return true;
+	}
+
+	/** The Metal texture of GL texture name, or 0. */
+	public static long textureHandle(int name) {
+		Tex t = TEXTURES.get(name);
+		return t == null ? 0 : t.mtl;
+	}
+
+	/** One shadow cascade (Shadow1201); between passes, like shadeFrame. */
+	public static void shadowRender(int layer, MemorySegment cascade, MemorySegment draws, int n, long atlas, float slope, float clamp) {
+		endPass();
+		Mm.shadowRender(ctx, layer, cascade.address(), draws.address(), n, atlas, slope, clamp);
+	}
+
 	/** The shaded sky over the current draw target (LevelRenderer.renderSky). */
 	static void shadeSky() {
 		ensureFrame();

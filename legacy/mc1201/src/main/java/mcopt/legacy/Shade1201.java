@@ -19,6 +19,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import mcopt.metal.shade.LegacyFrame;
+import mcopt.metal.shade.shadow.Shadow1201;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,14 +34,17 @@ import org.slf4j.Logger;
 
 /**
  * The 26.x shading on 1.20.1 (milestone 3 of PORT_PLAN.md: the 26.x M1 look). Per frame, at the start of
- * LevelRenderer.renderLevel, fills a ShadeFrame from the game (LegacyFrame) and renders the sky-view LUT; then the chunk
- * shaders light themselves with it (ShadeTerrain) and the overworld sky is the 26.x atmosphere (renderSky). Off with
+ * LevelRenderer.renderLevel, fills a ShadeFrame from the game (LegacyFrame), renders the sun's shadow map (Shadow1201,
+ * milestone 4) and the sky-view LUT; then the chunk and entity shaders light themselves with it (ShadeTerrain) and the
+ * overworld sky is the 26.x atmosphere (renderSky). -Dmcopt.shade.shadows=false keeps the light without shadows. Off with
  * -Dmcopt.shade=false, outside the overworld (vanilla's look there, as the 26.x M1 kept it), and if its Metal code didn't build.
  */
 public final class Shade1201 {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("mcopt.shade", "true"));
 	private static final LegacyFrame FRAME = new LegacyFrame();
+	private static final boolean SHADOWS = Boolean.parseBoolean(System.getProperty("mcopt.shade.shadows", "true"));
+	private static Shadow1201 shadows;
 	private static String shadeCommon;
 	/** This frame is shaded: overworld, frame packed. Read by MetalGL per chunk draw (McoptShade) and by the sky hook. */
 	static volatile boolean on;
@@ -68,7 +72,12 @@ public final class Shade1201 {
 			}
 			shadeCommon = common;
 			faceShadeOff = true;
-			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve)");
+			if (SHADOWS) {
+				err.setString(0, "");
+				if (Mm.shadowInit(ctx, Mm.cstr(a, resource("/mcopt/legacy/shadow.metal")), Shadow1201.RES, err) == 0) shadows = new Shadow1201();
+				else LOG.error("[Metal Shaders] the shadow map didn't build, no shadows: {}", err.getString(0));
+			}
+			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {})", shadows != null ? "on" : "off");
 		} catch (Throwable t) {
 			LOG.error("[Metal Shaders] the shading didn't start, vanilla look", t);
 		}
@@ -139,9 +148,18 @@ public final class Shade1201 {
 		f.fogStart = RenderSystem.getShaderFogStart();
 		f.fogEnd = RenderSystem.getShaderFogEnd();
 
-		f.update(MemorySegment.ofAddress(address).reinterpret(LegacyFrame.SIZE));
+		f.prepare();
+		boolean shadowed = overworld && shadows != null && shadows.prepare(f, camera.getLookVector());
+		if (!shadowed) f.shadows = false;
+		f.pack(MemorySegment.ofAddress(address).reinterpret(LegacyFrame.SIZE));
+		if (shadowed) shadows.render();
 		MetalGL.shadeLut();
 		on = overworld;
+	}
+
+	/** LevelRenderer.renderLevel RETURN: what follows (the hand, the GUI) keeps vanilla's look. */
+	public static void endLevel() {
+		on = false;
 	}
 
 	/** LevelRenderer.renderSky HEAD: true if the shaded sky was drawn (vanilla's is then skipped). */

@@ -30,6 +30,12 @@ abstract class LevelRendererMixin {
 		Shade1201.beginLevel(poseStack, partialTick, camera, projection);
 	}
 
+	@Inject(method = "renderLevel", at = @At("RETURN"))
+	private void mcopt$shadeEnd(PoseStack poseStack, float partialTick, long nanos, boolean outline, Camera camera, GameRenderer gameRenderer,
+	                            LightTexture lightTexture, Matrix4f projection, CallbackInfo ci) {
+		Shade1201.endLevel();
+	}
+
 	@Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)
 	private void mcopt$shadeSky(PoseStack poseStack, Matrix4f projection, float partialTick, Camera camera, boolean foggy, Runnable setupFog,
 	                            CallbackInfo ci) {

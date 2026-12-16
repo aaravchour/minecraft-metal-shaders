@@ -3,11 +3,13 @@
 Minecraft 1.20.1 on Apple's Metal instead of OpenGL, for Apple Silicon Macs. A separate mod from the 26.x one: 1.20.1 has no
 GpuBackend seam, so this port sits under the game's OpenGL calls instead.
 
-**Status: milestone 3 of 8 (see PORT_PLAN.md).** The game renders through Metal, and the overworld uses the 26.x lighting:
-sunlight and skylight on terrain from face normals, warm torchlight, the physical sky with its sun disc, aerial haze and fog,
-eye-adapted exposure and the 26.x tone curve. Not yet ported: shadows, moon and stars (the night sky is the atmosphere alone),
-lit entities, and the 26.x water, clouds and volumetric light. The Nether and End keep vanilla's look. Turn the shading off
-with `-Dmcopt.shade=false`.
+**Status: milestone 4 of 8 (see PORT_PLAN.md).** The game renders through Metal, and the overworld uses the 26.x lighting:
+sunlight and skylight from face normals, warm torchlight, the sun's (or moon's) two-cascade shadow map cast by terrain
+(blocks, leaves and plants), mobs, players, block entities and dropped items lit the same way, the physical sky with its sun
+disc, aerial haze and fog, eye-adapted exposure and the 26.x tone curve. Not yet ported: shadows cast by entities and
+translucent blocks, moon and stars, particles (vanilla light), and the 26.x water, clouds and volumetric light. The Nether
+and End keep vanilla's look, as do the first-person hand and the GUI. Turn the shading off with `-Dmcopt.shade=false`, or
+only the shadows with `-Dmcopt.shade.shadows=false` (`-Dmcopt.shade.shadowRes` sets the map size, default 2048).
 
 ## Install
 

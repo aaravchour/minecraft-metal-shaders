@@ -66,6 +66,13 @@ typedef struct {
 	int shadeSlot;
 	id<MTLLibrary> skyLib;
 	id<MTLRenderPipelineState> skyPso[2];  // without, with a depth attachment
+	// the sun's shadow map (mm_shadow_*): two cascades of the game's chunks from the light
+	id<MTLTexture> shadowMap;
+	id<MTLSamplerState> shadowCompare, shadowAtlas;
+	id<MTLDepthStencilState> shadowDepth;
+	id<MTLRenderPipelineState> casterSolid, casterCutout;
+	id<MTLBuffer> quadIndices;
+	int shadowRes;
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -408,7 +415,8 @@ void *mm_shade_frame(MM *c) {
 	if (!c->shade) return NULL;
 	c->shadeSlot = (c->shadeSlot + 1) % MM_FRAMES;
 	id<MTLBuffer> b = c->shadeFrames[c->shadeSlot];
-	mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
+	if (c->shadowMap) mc_shade_set(b, 0, c->shadowMap, c->shadowCompare);
+	else mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
 	return b.contents;
 }
 
@@ -434,4 +442,118 @@ void mm_shade_sky(MM *c) {
 	[r setScissorRect:(MTLScissorRect) {0, 0, (NSUInteger) c->enc->width, (NSUInteger) c->enc->height}];
 	mc_shade_bind_render(r);
 	[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+}
+
+// ---- the sun's shadow map ---------------------------------------------------------------------------------------------------
+// A Depth32Float 2D array (one slice per cascade, reversed depth: cleared to 0, nearer the light is larger), bound for the
+// shaded draws at texture 16 / sampler 12 (mm_shade_frame), and the caster pipelines (resources/mcopt/legacy/shadow.metal).
+#define SHADOW_CASCADES 2
+#define QUADS_PER_DRAW 16384  // the quad index buffer's length; longer chunks are drawn in parts
+#define CASTER_BYTES 40       // per draw (Java Shadow1201): MTLBuffer (8), byte offset (8), quads (4), kind (4: 0 solid, 1 cutout), origin (12), pad (4)
+
+int mm_shadow_init(MM *c, const char *source, int resolution, char *err, int errLen) {
+	@autoreleasepool {
+		id<MTLDevice> dev = c->mc->device;
+		NSError *e = nil;
+		MTLCompileOptions *o = [[MTLCompileOptions new] autorelease];
+		o.languageVersion = MTLLanguageVersion3_0;
+		id<MTLLibrary> lib = [[dev newLibraryWithSource:@(source) options:o error:&e] autorelease];
+		if (!lib) { copyErr(e, err, errLen); return -1; }
+		for (int k = 0; k < 2; k++) {
+			MTLRenderPipelineDescriptor *pd = [[MTLRenderPipelineDescriptor new] autorelease];
+			pd.vertexFunction = [[lib newFunctionWithName:k ? @"caster_cutout_vs" : @"caster_vs"] autorelease];
+			if (k) pd.fragmentFunction = [[lib newFunctionWithName:@"caster_cutout_fs"] autorelease];
+			pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+			pd.inputPrimitiveTopology = MTLPrimitiveTopologyClassTriangle;
+			id<MTLRenderPipelineState> pso = [dev newRenderPipelineStateWithDescriptor:pd error:&e];
+			if (!pso) { copyErr(e, err, errLen); return -1; }
+			if (k) c->casterCutout = pso; else c->casterSolid = pso;
+		}
+		MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+			width:(NSUInteger) resolution height:(NSUInteger) resolution mipmapped:NO];
+		td.textureType = MTLTextureType2DArray;
+		td.arrayLength = SHADOW_CASCADES;
+		td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		td.storageMode = MTLStorageModePrivate;
+		c->shadowMap = [dev newTextureWithDescriptor:td];
+		c->shadowMap.label = @"mcopt shadow map";
+		MTLSamplerDescriptor *sd = [[MTLSamplerDescriptor new] autorelease];
+		sd.minFilter = sd.magFilter = MTLSamplerMinMagFilterLinear;
+		sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+		sd.compareFunction = MTLCompareFunctionGreaterEqual;  // lit when receiver depth >= caster depth (reversed)
+		c->shadowCompare = [dev newSamplerStateWithDescriptor:sd];
+		MTLSamplerDescriptor *ad = [[MTLSamplerDescriptor new] autorelease];
+		ad.minFilter = ad.magFilter = MTLSamplerMinMagFilterNearest;
+		ad.sAddressMode = ad.tAddressMode = MTLSamplerAddressModeRepeat;
+		c->shadowAtlas = [dev newSamplerStateWithDescriptor:ad];
+		MTLDepthStencilDescriptor *dd = [[MTLDepthStencilDescriptor new] autorelease];
+		dd.depthCompareFunction = MTLCompareFunctionGreater;
+		dd.depthWriteEnabled = YES;
+		c->shadowDepth = [dev newDepthStencilStateWithDescriptor:dd];
+		c->quadIndices = [dev newBufferWithLength:QUADS_PER_DRAW * 6 * 4 options:MTLResourceStorageModeShared];
+		uint32_t *q = (uint32_t *) c->quadIndices.contents;
+		for (uint32_t i = 0; i < QUADS_PER_DRAW; i++) {
+			uint32_t b = i * 4;
+			q[i * 6] = b; q[i * 6 + 1] = b + 1; q[i * 6 + 2] = b + 2;
+			q[i * 6 + 3] = b + 2; q[i * 6 + 4] = b + 3; q[i * 6 + 5] = b;
+		}
+		c->shadowRes = resolution;
+		if (!c->shadowMap || !c->shadowCompare || !c->shadowDepth || !c->quadIndices) {
+			snprintf(err, (size_t) errLen, "shadow map resources");
+			return -1;
+		}
+		return 0;
+	}
+}
+
+// One cascade: cascade = {float4x4 viewProj, float depthBias, pad[3]} (80 bytes), draws = CASTER_BYTES each. Its own render
+// encoder on the frame's command buffer: call between passes (before the level's first, after mm_shade_frame).
+void mm_shadow_render(MM *c, int layer, const void *cascade, const uint8_t *draws, int n, void *atlas, float slope, float clampBias) {
+	if (!c->shadowMap) return;
+	id<MTLCommandBuffer> cmd = mc_frame_cmd(c->enc);
+	@autoreleasepool {
+		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		rp.depthAttachment.texture = c->shadowMap;
+		rp.depthAttachment.slice = (NSUInteger) layer;
+		rp.depthAttachment.loadAction = MTLLoadActionClear;
+		rp.depthAttachment.clearDepth = 0.0;
+		rp.depthAttachment.storeAction = MTLStoreActionStore;
+		rp.renderTargetWidth = rp.renderTargetHeight = (NSUInteger) c->shadowRes;
+		id<MTLRenderCommandEncoder> r = [cmd renderCommandEncoderWithDescriptor:rp];
+		r.label = layer ? @"mcopt shadow far" : @"mcopt shadow near";
+		[r setViewport:(MTLViewport) {0, 0, c->shadowRes, c->shadowRes, 0, 1}];
+		[r setDepthStencilState:c->shadowDepth];
+		[r setCullMode:MTLCullModeNone];
+		[r setDepthClipMode:MTLDepthClipModeClamp];  // casters nearer the light than the cascade land at depth 1
+		[r setDepthBias:0 slopeScale:slope clamp:clampBias];
+		[r setVertexBytes:cascade length:80 atIndex:2];
+		if (atlas) {
+			[r setFragmentTexture:(id<MTLTexture>) atlas atIndex:0];
+			[r setFragmentSamplerState:c->shadowAtlas atIndex:0];
+		}
+		int kind = -1;
+		for (int i = 0; i < n; i++) {
+			const uint8_t *d = draws + (size_t) i * CASTER_BYTES;
+			id<MTLBuffer> vb;
+			uint64_t off;
+			uint32_t quads, k;
+			memcpy(&vb, d, 8);
+			memcpy(&off, d + 8, 8);
+			memcpy(&quads, d + 16, 4);
+			memcpy(&k, d + 20, 4);
+			if (!vb || quads == 0 || (k == 1 && !atlas)) continue;
+			if ((int) k != kind) {
+				[r setRenderPipelineState:k == 1 ? c->casterCutout : c->casterSolid];
+				kind = (int) k;
+			}
+			[r setVertexBytes:d + 24 length:16 atIndex:1];
+			for (uint32_t q = 0; q < quads; q += QUADS_PER_DRAW) {
+				uint32_t m = quads - q < QUADS_PER_DRAW ? quads - q : QUADS_PER_DRAW;
+				[r setVertexBuffer:vb offset:(NSUInteger) (off + (uint64_t) q * 4 * 32) atIndex:0];
+				[r drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:m * 6 indexType:MTLIndexTypeUInt32
+					indexBuffer:c->quadIndices indexBufferOffset:0];
+			}
+		}
+		[r endEncoding];
+	}
 }
