@@ -36,7 +36,12 @@ tasks.withType(JavaCompile).configureEach {
 // shading library every shaded pipeline starts with, and the shadow cascades' fitting.
 def shared = '../../metal/src/main'
 def sharedJava = tasks.register('sharedJava', Sync) {
-	from("$shared/java") { include 'mcopt/metal/shade/ShadeSky.java', 'mcopt/metal/shade/shadow/ShadowCascade.java' }
+	from("$shared/java") {
+		include 'mcopt/metal/shade/ShadeSky.java', 'mcopt/metal/shade/shadow/ShadowCascade.java',
+			// the clouds' parameters, settings and weather (the 1.20.1 stand-ins for what they read: src/main/java/mcopt/metal)
+			'mcopt/metal/shade/clouds/CloudParams.java', 'mcopt/metal/shade/clouds/CloudConfig.java', 'mcopt/metal/shade/clouds/CloudWeather.java',
+			'mcopt/metal/shade/Live.java', 'mcopt/metal/shade/Look2.java'
+	}
 	into layout.buildDirectory.dir('shared/java')
 }
 sourceSets.main.java.srcDir(sharedJava)
@@ -45,7 +50,7 @@ processResources {
 	from("$shared/resources") {
 		// the shading library; the water module and what it reads of the art layer, clouds and dims libraries
 		include 'mcopt/shade/shade_common.metal', 'mcopt/shade/shade_look.metal', 'mcopt/shade/shade_clouds.metal', 'mcopt/shade/shade_m2.metal',
-			'mcopt/shade/shade_dims.metal', 'mcopt/shade/water.metal'
+			'mcopt/shade/shade_dims.metal', 'mcopt/shade/water.metal', 'mcopt/shade/clouds.metal'
 	}
 	inputs.property 'version', project.version
 	filesMatching('fabric.mod.json') { expand 'version': project.version }

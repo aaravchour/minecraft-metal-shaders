@@ -339,6 +339,31 @@ public final class MetalGL {
 		Mm.waterCapture(ctx, cm, dm);
 	}
 
+	/** mcclouds.m for the 1.20.1 clouds (Shade1201): sizes and this frame's passes, outside any pass. */
+	static final mcopt.metal.shade.clouds.ShadeClouds.Native CLOUDS = new mcopt.metal.shade.clouds.ShadeClouds.Native() {
+		@Override
+		public boolean size(int hw, int hh, int mw, int mh, int dw, int dh) {
+			return Mm.cloudsSize(ctx, hw, hh, mw, mh, dw, dh);
+		}
+
+		@Override
+		public void render(long params, int bytes, int flags) {
+			ensureFrame();
+			endPass();
+			Mm.cloudsRender(ctx, params, bytes, flags);
+		}
+	};
+
+	/** 0 on success: the clouds' passes from source (MSL). */
+	static int cloudsInit(java.lang.foreign.Arena a, String source, java.lang.foreign.MemorySegment err) {
+		return Mm.cloudsInit(ctx, Mm.cstr(a, source), err);
+	}
+
+	/** This frame's ShadeLook (1280 bytes, zero until packed). */
+	static long look() {
+		return Mm.look(ctx);
+	}
+
 	/** This frame's water.metal ShadeWaterParams (176 bytes at params). */
 	static void waterParams(long params) {
 		Mm.waterParams(ctx, params);

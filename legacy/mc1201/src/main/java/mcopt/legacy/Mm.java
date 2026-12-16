@@ -35,7 +35,7 @@ final class Mm {
 	private static final MethodHandle INIT, DEVICE_NAME, SET_VSYNC, RELEASE, BUFFER_NEW, BUFFER_CONTENTS, TEXTURE_NEW, SAMPLER_NEW,
 		DEPTH_STATE_NEW, LIBRARY_NEW, FUNCTION, PIPELINE_NEW, BEGIN_FRAME, PASS_BEGIN, PASS_END, SET_STATE, SET_BYTES, SET_BUF,
 		SET_TEX, DRAW_INDEXED, COPY_BUF_TO_TEX, COPY_TEX, COPY_TEX_TO_BUF, FLUSH_WAIT, PRESENT,
-		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER, WATER_INIT, WATER_PARAMS, WATER_CAPTURE;
+		SHADE_INIT, SHADE_FRAME, SHADE_LUT, SHADE_BIND, SHADE_SKY, SHADOW_INIT, SHADOW_RENDER, WATER_INIT, WATER_PARAMS, WATER_CAPTURE, CLOUDS_INIT, CLOUDS_SIZE, CLOUDS_RENDER, LOOK;
 
 	static {
 		Path lib = extract();
@@ -79,6 +79,10 @@ final class Mm {
 		SHADE_SKY = v(linker, lookup, "mm_shade_sky", JAVA_LONG);
 		SHADOW_INIT = h(linker, lookup, "mm_shadow_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_INT);
 		WATER_INIT = h(linker, lookup, "mm_water_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT);
+		CLOUDS_INIT = h(linker, lookup, "mm_clouds_init", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
+		CLOUDS_SIZE = h(linker, lookup, "mm_clouds_size", JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT);
+		CLOUDS_RENDER = v(linker, lookup, "mm_clouds_render", JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_INT);
+		LOOK = h(linker, lookup, "mm_look", JAVA_LONG, JAVA_LONG);
 		WATER_PARAMS = v(linker, lookup, "mm_water_params", JAVA_LONG, JAVA_LONG);
 		WATER_CAPTURE = v(linker, lookup, "mm_water_capture", JAVA_LONG, JAVA_LONG, JAVA_LONG);
 		SHADOW_RENDER = v(linker, lookup, "mm_shadow_render", JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_FLOAT, JAVA_FLOAT);
@@ -374,6 +378,41 @@ final class Mm {
 	static int shadowInit(long ctx, long source, int resolution, MemorySegment err) {
 		try {
 			return (int) SHADOW_INIT.invokeExact(ctx, source, resolution, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** 0 on success. source: the clouds' MSL (a C string). */
+	static int cloudsInit(long ctx, long source, MemorySegment err) {
+		try {
+			return (int) CLOUDS_INIT.invokeExact(ctx, source, err.address(), (int) err.byteSize());
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** True if the targets were remade. */
+	static boolean cloudsSize(long ctx, int hw, int hh, int mw, int mh, int dw, int dh) {
+		try {
+			return (int) CLOUDS_SIZE.invokeExact(ctx, hw, hh, mw, mh, dw, dh) != 0;
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	static void cloudsRender(long ctx, long params, int bytes, int flags) {
+		try {
+			CLOUDS_RENDER.invokeExact(ctx, params, bytes, flags);
+		} catch (Throwable t) {
+			throw fail(t);
+		}
+	}
+
+	/** This frame's ShadeLook buffer's contents (1280 bytes, zeroed by shadeFrame); 0 before shadeInit. */
+	static long look(long ctx) {
+		try {
+			return (long) LOOK.invokeExact(ctx);
 		} catch (Throwable t) {
 			throw fail(t);
 		}

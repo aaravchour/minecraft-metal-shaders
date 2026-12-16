@@ -19,6 +19,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import mcopt.metal.shade.LegacyFrame;
+import mcopt.metal.shade.ShadeFrame;
+import mcopt.metal.shade.ShadeLook;
+import mcopt.metal.shade.clouds.ShadeClouds;
+import net.minecraft.client.CloudStatus;
 import mcopt.metal.shade.shadow.Shadow1201;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -53,6 +57,10 @@ public final class Shade1201 {
 	private static final boolean SHADOWS = Boolean.parseBoolean(System.getProperty("mcopt.shade.shadows", "true"));
 	private static Shadow1201 shadows;
 	private static String shadeCommon, waterLibrary;
+	/** The 26.x volumetric clouds built (mm_clouds_init); cloudsOn: they drew this frame (vanilla's are off then). */
+	private static boolean clouds;
+	static volatile boolean cloudsOn;
+	private static final ShadeFrame CLOUD_FRAME = new ShadeFrame();
 	private static final boolean WATER = Boolean.parseBoolean(System.getProperty("mcopt.shade.water", "true"));
 	/** water.metal ShadeWaterParams, packed per frame (state.x is set natively). */
 	private static final MemorySegment WATER_PARAMS = Arena.global().allocate(176, 16);
@@ -75,13 +83,15 @@ public final class Shade1201 {
 		try (Arena a = Arena.ofConfined()) {
 			String common = resource("/mcopt/shade/shade_common.metal");
 			String lut = common + "\n" + resource("/mcopt/legacy/lut.metal");
-			String sky = common + "\n" + resource("/mcopt/legacy/sky.metal");
+			// the clouds' consumers (shade_clouds.metal) read struct ShadeLook: with the terrain and the sky in every library
+			String look = resource("/mcopt/shade/shade_look.metal") + "\n" + resource("/mcopt/shade/shade_clouds.metal");
+			String sky = common + "\n" + look + "\n" + resource("/mcopt/legacy/sky.metal");
 			MemorySegment err = a.allocate(8192);
 			if (Mm.shadeInit(ctx, Mm.cstr(a, lut), Mm.cstr(a, sky), err) != 0) {
 				LOG.error("[Metal Shaders] the shading didn't build, vanilla look: {}", err.getString(0));
 				return;
 			}
-			shadeCommon = common;
+			shadeCommon = common + "\n" + look;
 			faceShadeOff = true;
 			if (SHADOWS) {
 				err.setString(0, "");
@@ -103,8 +113,13 @@ public final class Shade1201 {
 					LOG.error("[Metal Shaders] the water didn't build, vanilla-lit water: {}", err.getString(0));
 				}
 			}
-			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {}, water {})", shadows != null ? "on" : "off",
-				waterLibrary != null ? "on" : "off");
+			if (ShadeClouds.enabled()) {
+				err.setString(0, "");
+				clouds = MetalGL.cloudsInit(a, ShadeClouds.source(), err) == 0;
+				if (!clouds) LOG.error("[Metal Shaders] the clouds didn't build, vanilla clouds: {}", err.getString(0));
+			}
+			LOG.info("[Metal Shaders] shading on (26.x lighting, sky, fog and tone curve; shadows {}, water {}, clouds {})", shadows != null ? "on" : "off",
+				waterLibrary != null ? "on" : "off", clouds ? "on" : "off");
 		} catch (Throwable t) {
 			LOG.error("[Metal Shaders] the shading didn't start, vanilla look", t);
 		}
@@ -187,6 +202,11 @@ public final class Shade1201 {
 		if (waterLibrary != null) waterParams(mc, level, camera, fluid, f.rain);
 		if (shadowed) shadows.render();
 		MetalGL.shadeLut();
+		long look = MetalGL.look();
+		boolean cloudy = clouds && overworld && look != 0 && mc.options.getCloudsType() != CloudStatus.OFF;
+		if (cloudy) f.cloudFrame(CLOUD_FRAME);
+		cloudsOn = look != 0 && ShadeClouds.update(cloudy ? CLOUD_FRAME : null, level.getDayTime(), partialTick, level.effects().getCloudHeight(), f.width,
+			f.height, MemorySegment.ofAddress(look).reinterpret(ShadeLook.SIZE), MetalGL.CLOUDS);
 		on = overworld;
 	}
 
@@ -227,6 +247,11 @@ public final class Shade1201 {
 		out[1] = s.getV0();
 		out[2] = s.getU1();
 		out[3] = s.getV1();
+	}
+
+	/** LevelRenderer.renderClouds HEAD: true to skip vanilla's clouds (the 26.x clouds drew this frame). */
+	public static boolean replaceClouds() {
+		return on && cloudsOn;
 	}
 
 	/** LevelRenderer.renderChunkLayer HEAD: before translucent terrain, the water's copy of the opaque scene. */

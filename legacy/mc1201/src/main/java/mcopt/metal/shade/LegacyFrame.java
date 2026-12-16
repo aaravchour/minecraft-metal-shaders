@@ -64,6 +64,8 @@ public final class LegacyFrame {
 	private final double[] dir = new double[3];
 	private final float[] matrix = new float[16];
 	private float exposure, sunIntensity, moonIntensity, mie, phase;
+	private double lastCameraX, lastCameraY, lastCameraZ, prevCameraX, prevCameraY, prevCameraZ;
+	private boolean hasLast;
 	private long lastNanos;
 
 	/** Recomputes the sun, the atmosphere and the exposure (adapting over ShadeSky.ADAPT_SECONDS); then lightDir is this
@@ -93,11 +95,38 @@ public final class LegacyFrame {
 		adapt(s, dt, snap);
 
 		// GL projection (z in [-1, 1], near -1) -> the 26.x clip space (reversed z in [0, 1], near 1): z' = (w - z) / 2
+		this.prevCameraX = this.hasLast ? this.lastCameraX : this.cameraX;
+		this.prevCameraY = this.hasLast ? this.lastCameraY : this.cameraY;
+		this.prevCameraZ = this.hasLast ? this.lastCameraZ : this.cameraZ;
+		this.lastCameraX = this.cameraX;
+		this.lastCameraY = this.cameraY;
+		this.lastCameraZ = this.cameraZ;
+		this.hasLast = true;
 		this.reversed.identity().m22(-0.5f).m32(0.5f).mul(this.proj);
 		this.prevViewProj.set(this.viewProj);
 		this.reversed.mul(this.view, this.viewProj);
 		this.viewProj.invert(this.invViewProj);
 		this.phase = phase;
+	}
+
+	/**
+	 * The 26.x ShadeFrame fields the shared cloud code reads (mcopt.metal.shade.clouds.CloudParams), from the frame prepared
+	 * last: last frame's view-projection re-based on this frame's camera, as the 26.x one is.
+	 */
+	public void cloudFrame(ShadeFrame f) {
+		f.proj.set(this.reversed);
+		f.viewProj.set(this.viewProj);
+		f.prevViewProj.set(this.prevViewProj).translate((float) (this.cameraX - this.prevCameraX), (float) (this.cameraY - this.prevCameraY),
+			(float) (this.cameraZ - this.prevCameraZ));
+		f.sunDir.set(this.sunDir);
+		f.moonDir.set(this.moonDir);
+		f.sky = this.sky;
+		f.cameraX = this.cameraX;
+		f.cameraY = this.cameraY;
+		f.cameraZ = this.cameraZ;
+		f.mie = this.mie;
+		f.rain = this.rain;
+		f.thunder = this.thunder;
 	}
 
 	/** Unit world direction toward the light that shades and shadows this frame: the sun, or the moon at night. */

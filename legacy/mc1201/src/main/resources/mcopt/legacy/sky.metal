@@ -8,7 +8,9 @@
 //
 // 1.20.1: the overworld sky (mm.m mm_shade_sky), in place of vanilla's sky dome, sunrise fan and sun quad. Loaded after the
 // 26.x shade_common.metal: a full-screen triangle, each pixel the atmosphere toward its view ray with the sun disc
-// (shadeSkyColor, the 26.x M1 sky), exposed and tone-mapped like the shaded terrain.
+// (shadeSkyColor, the 26.x M1 sky) behind the 26.x volumetric clouds (their screen history, shadeCloudsScreen: scattered
+// light and transmittance; none while ShadeLook.clouds0.w is 0), exposed and tone-mapped like the shaded terrain. Loaded
+// after shade_look.metal and shade_clouds.metal too.
 
 struct MmSky { float4 position [[position]]; float2 ndc; };
 
@@ -20,7 +22,19 @@ vertex MmSky mm_sky_vs(uint vid [[vertex_id]]) {
 }
 
 fragment float4 mm_sky_fs(MmSky in [[stage_in]], constant ShadeFrame &f [[buffer(16)]], texture2d<half> lut [[texture(17)]],
-                          sampler lutSampler [[sampler(13)]]) {
+                          sampler lutSampler [[sampler(13)]], constant ShadeLook &L [[buffer(17)]], texture2d<half> clouds [[texture(22)]]) {
 	float3 dir = normalize(shadeViewRay(in.ndc, f.invViewProj));
-	return float4(shadeSkyColor(dir, lut, lutSampler, f), 1.0);
+	float4 cl = shadeCloudsScreen(dir, L, clouds);
+	if (cl.a >= 0.999) return float4(shadeSkyColor(dir, lut, lutSampler, f), 1.0);
+	// shadeSkyColor with the clouds in front of the atmosphere and the sun disc, before exposure and the tone curve
+	float3 sky = shadeSkyLookup(dir, lut, lutSampler, f);
+	float cosA = dot(dir, f.sunDirWorld.xyz);
+	float x = (1.0 - cosA) / (1.0 - cos(SHADE_SUN_RADIUS));
+	if (x < 1.3 && f.lightDirWorld.w > 0.5 && dir.y > -0.02) {
+		float limb = 0.4 + 0.6 * sqrt(saturate(1.0 - x));
+		sky += f.sunColor.rgb * (40.0 * (1.0 - smoothstep(0.85, 1.3, x)) * limb);
+	}
+	sky = cl.rgb + sky * cl.a;
+	float vanillaSky = dir.y <= 0.0 ? 1.0 : saturate(min(16.0 / max(dir.y, 1e-3), 512.0) / max(f.fogSky.x, 1.0));
+	return float4(shadeFinish(sky, vanillaSky, f), 1.0);
 }

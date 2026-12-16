@@ -80,6 +80,12 @@ typedef struct {
 	id<MTLDepthStencilState> depthAlways;
 	float waterParams[44];
 	int waterValid;
+	// the 26.x volumetric clouds (mm_clouds_*, mcclouds.m): their state, this frame's outputs once rendered, and a ring of
+	// ShadeLook buffers (shade_look.metal, the clouds' fields packed by Java) bound at buffer 17 with the shading
+	void *clouds;
+	id<MTLTexture> cloudScreen, cloudShadow;
+	int cloudsValid;
+	id<MTLBuffer> looks[MM_FRAMES];
 } MM;
 
 static void copyErr(NSError *e, char *err, int len) {
@@ -384,18 +390,30 @@ int mm_present(MM *c, void *screen, int w, int h) {
 	}
 }
 
+// mcclouds.m (its CloudState as an opaque pointer here)
+void *mc_clouds_new(Ctx *ctx, const char *source, char *err, int errCap);
+int mc_clouds_size(void *s, Ctx *ctx, int hw, int hh, int mw, int mh, int dw, int dh);
+void mc_clouds_render(Enc *enc, void *s, const void *params, int bytes, int flags);
+void mc_clouds_outputs(void *s, id<MTLTexture> *out);
+
+static id<MTLTexture> newTex(id<MTLDevice> dev, MTLPixelFormat f, NSUInteger w, NSUInteger h, MTLTextureUsage usage);
+
 // ---- the 26.x shading (mcshade.m) ------------------------------------------------------------------------------------------
 #define SHADE_FRAME_SIZE 1024  // struct ShadeFrame, shade_common.metal
 #define SHADE_LUT_W 128
 #define SHADE_LUT_H 80
+#define SHADE_LOOK_SIZE 1280  // struct ShadeLook, shade_look.metal (the 26.x Balanced size)
 
 // lutSource: shade_common.metal + the LUT pass (shade_lut_vs/fs); skySource: shade_common.metal + mm_sky_vs/fs. 0 on success.
 int mm_shade_init(MM *c, const char *lutSource, const char *skySource, char *err, int errLen) {
 	@autoreleasepool {
 		if (!c->shade) c->shade = mc_shade_new(c->mc);
 		if (mc_shade_lut_init(c->shade, c->mc, lutSource, SHADE_LUT_W, SHADE_LUT_H, err, errLen) != 0) return -1;
-		for (int i = 0; i < MM_FRAMES; i++)
+		for (int i = 0; i < MM_FRAMES; i++) {
 			if (!c->shadeFrames[i]) c->shadeFrames[i] = [c->mc->device newBufferWithLength:SHADE_FRAME_SIZE options:MTLResourceStorageModeShared];
+			if (!c->looks[i]) c->looks[i] = [c->mc->device newBufferWithLength:SHADE_LOOK_SIZE options:MTLResourceStorageModeShared]; // zero: no clouds
+		}
+		if (!c->dummyColor) c->dummyColor = newTex(c->mc->device, MTLPixelFormatRGBA8Unorm, 1, 1, MTLTextureUsageShaderRead);
 		NSError *e = nil;
 		MTLCompileOptions *o = [[MTLCompileOptions new] autorelease];
 		o.languageVersion = MTLLanguageVersion3_0;
@@ -422,6 +440,8 @@ void *mm_shade_frame(MM *c) {
 	if (!c->shade) return NULL;
 	c->shadeSlot = (c->shadeSlot + 1) % MM_FRAMES;
 	c->waterValid = 0; // last frame's copies are stale
+	c->cloudsValid = 0;
+	memset(c->looks[c->shadeSlot].contents, 0, SHADE_LOOK_SIZE);
 	id<MTLBuffer> b = c->shadeFrames[c->shadeSlot];
 	if (c->shadowMap) mc_shade_set(b, 0, c->shadowMap, c->shadowCompare);
 	else mc_shade_set(b, 0, mc_shade_dummy_shadow(c->shade), mc_shade_compare_sampler(c->shade));
@@ -433,11 +453,26 @@ void mm_shade_lut(MM *c) {
 	if (c->shade) mc_shade_lut_render(c->enc, c->shade);
 }
 
+// This frame's ShadeLook buffer (SHADE_LOOK_SIZE bytes, zeroed by mm_shade_frame): the clouds' fields, packed by Java.
+void *mm_look(MM *c) {
+	return c->looks[c->shadeSlot] ? c->looks[c->shadeSlot].contents : NULL;
+}
+
+// The clouds' inputs to a shaded draw: ShadeLook (buffer 17), their screen history (texture 22) and shadow map (23).
+static void bindClouds(MM *c, id<MTLRenderCommandEncoder> r) {
+	if (!c->looks[c->shadeSlot]) return;
+	[r setFragmentBuffer:c->looks[c->shadeSlot] offset:0 atIndex:17];
+	int valid = c->cloudsValid && c->cloudScreen && c->cloudShadow;
+	[r setFragmentTexture:valid ? c->cloudScreen : c->dummyColor atIndex:22];
+	[r setFragmentTexture:valid ? c->cloudShadow : c->dummyColor atIndex:23];
+}
+
 // Binds the frame, the LUT and the shadow map to the open render encoder (buffer 16, textures 16-17, samplers 12-13).
 void mm_shade_bind(MM *c) {
 	id<MTLRenderCommandEncoder> r = c->enc->render;
 	if (!c->shade || !r) return;
 	mc_shade_bind_render(r);
+	bindClouds(c, r);
 	if (c->dummyColor) { // the water's inputs (water.metal): copies only once this frame's exist
 		int valid = c->waterValid && c->sceneCopy && c->depthCopy;
 		c->waterParams[8] = valid ? 1.0f : 0.0f;
@@ -460,7 +495,32 @@ void mm_shade_sky(MM *c) {
 	[r setViewport:(MTLViewport) {0, 0, c->enc->width, c->enc->height, 0, 1}];
 	[r setScissorRect:(MTLScissorRect) {0, 0, (NSUInteger) c->enc->width, (NSUInteger) c->enc->height}];
 	mc_shade_bind_render(r);
+	bindClouds(c, r);
 	[r drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+}
+
+// ---- the 26.x volumetric clouds (mcclouds.m) --------------------------------------------------------------------------------
+// source: the 26.x prelude (shade_look, shade_common, shade_clouds, shade_m2, shade_dims) + clouds.metal. 0 on success.
+int mm_clouds_init(MM *c, const char *source, char *err, int errLen) {
+	if (!c->shade) return -1;
+	c->clouds = mc_clouds_new(c->mc, source, err, errLen);
+	return c->clouds ? 0 : -1;
+}
+
+// The history (hw x hh), march (mw x mh) and dome (dw x dh) sizes; 1 if the targets were remade (the history starts over).
+int mm_clouds_size(MM *c, int hw, int hh, int mw, int mh, int dw, int dh) {
+	return c->clouds ? mc_clouds_size(c->clouds, c->mc, hw, hh, mw, mh, dw, dh) : 0;
+}
+
+// This frame's cloud passes (CloudParams at params, mc_clouds_render's flags), after the frame and its LUT; outside a pass.
+void mm_clouds_render(MM *c, const void *params, int bytes, int flags) {
+	if (!c->clouds) return;
+	mc_clouds_render(c->enc, c->clouds, params, bytes, flags);
+	id<MTLTexture> out[3] = {nil, nil, nil};
+	mc_clouds_outputs(c->clouds, out);
+	c->cloudShadow = out[0];
+	c->cloudScreen = out[2];
+	c->cloudsValid = 1;
 }
 
 // ---- the sun's shadow map ---------------------------------------------------------------------------------------------------
@@ -612,7 +672,7 @@ int mm_water_init(MM *c, char *err, int errLen) {
 		dd.depthCompareFunction = MTLCompareFunctionAlways;
 		dd.depthWriteEnabled = YES;
 		c->depthAlways = [dev newDepthStencilStateWithDescriptor:dd];
-		c->dummyColor = newTex(dev, MTLPixelFormatRGBA8Unorm, 1, 1, MTLTextureUsageShaderRead);
+		if (!c->dummyColor) c->dummyColor = newTex(dev, MTLPixelFormatRGBA8Unorm, 1, 1, MTLTextureUsageShaderRead);
 		c->dummyDepth = newTex(dev, MTLPixelFormatDepth32Float, 1, 1, MTLTextureUsageShaderRead);
 		c->dummyHz = newTex(dev, MTLPixelFormatR32Float, 1, 1, MTLTextureUsageShaderRead);
 		return 0;

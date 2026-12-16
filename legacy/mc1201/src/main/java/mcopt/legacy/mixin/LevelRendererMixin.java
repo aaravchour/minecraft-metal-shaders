@@ -42,6 +42,11 @@ abstract class LevelRendererMixin {
 		Shade1201.beforeChunkLayer(type);
 	}
 
+	@Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
+	private void mcopt$clouds(PoseStack poseStack, Matrix4f projection, float partialTick, double x, double y, double z, CallbackInfo ci) {
+		if (Shade1201.replaceClouds()) ci.cancel();
+	}
+
 	@Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)
 	private void mcopt$shadeSky(PoseStack poseStack, Matrix4f projection, float partialTick, Camera camera, boolean foggy, Runnable setupFog,
 	                            CallbackInfo ci) {

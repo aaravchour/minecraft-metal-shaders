@@ -112,7 +112,8 @@ final class ShadeTerrain {
 		int ret = fsMsl.lastIndexOf("    return out;\n}");
 		if (sig < 0 || body < 0 || ret < body) throw new GlslMsl.Failure("shaded world: unexpected fragment shape\n" + fsMsl);
 		String params = ", constant ShadeFrame& mcoptF [[buffer(16)]], depth2d_array<float> mcoptShadow [[texture(16)]],"
-			+ " sampler mcoptCmp [[sampler(12)]], texture2d<half> mcoptLut [[texture(17)]], sampler mcoptLutS [[sampler(13)]]";
+			+ " sampler mcoptCmp [[sampler(12)]], texture2d<half> mcoptLut [[texture(17)]], sampler mcoptLutS [[sampler(13)]],"
+			+ " constant ShadeLook& mcoptL [[buffer(17)]], texture2d<half> mcoptCloudShadow [[texture(23)]]";
 		if (water != null) {
 			params += ", constant ShadeWaterParams& mcoptW [[buffer(23)]], texture2d<half> mcoptScene [[texture(18)]],"
 				+ " depth2d<float> mcoptDepth [[texture(19)]], texture2d<half> mcoptWaves [[texture(20)]], texture2d<float> mcoptHz [[texture(21)]],"
@@ -130,7 +131,9 @@ final class ShadeTerrain {
 			        bool plant = abs(nf.y) < 0.05 && abs(nf.x) > 0.3 && abs(nf.z) > 0.3;
 			        if (dot(nf, p) > 0.0) nf = -nf; // toward the camera: two-sided quads (plants, capes) light their seen side
 			        half3 n = half3(nf);
-			        half shadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, n, plant);
+			        // the sun's shadow map, then the 26.x clouds' shadows (1 while they don't draw: ShadeLook.clouds0.z is 0)
+			        half cloudShade = half(shadeCloudShadow(p, mcoptL, mcoptCloudShadow));
+			        half shadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, n, plant) * cloudShade;
 			        float3 lit;
 			        float alpha = c.a;
 			MCOPT_WATER
@@ -143,7 +146,7 @@ final class ShadeTerrain {
 		tail = tail.replace("MCOPT_WATER\n", water == null ? "" : """
 			        int sprite = mm_water_sprite(in.texCoord0, mcoptW);
 			        if (sprite > 0 && mcoptW.state.x > 0.5) {
-			            half wshadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, half3(0.0h, 1.0h, 0.0h), false);
+			            half wshadow = shadeShadow(mcoptShadow, mcoptCmp, mcoptF, p, half3(0.0h, 1.0h, 0.0h), false) * cloudShade;
 			            lit = mm_water(sprite, p, nf, in.texCoord0, mcoptFrag, half3(saturate(in.vertexColor.rgb)), half(in.mcoptLight.y),
 			                           half(in.mcoptLight.x), wshadow, mcoptF, mcoptW, mcoptLut, mcoptLutS, mcoptScene, mcoptDepth, mcoptWaves, mcoptHz);
 			            alpha = 1.0;
