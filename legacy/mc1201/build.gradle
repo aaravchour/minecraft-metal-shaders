@@ -1,0 +1,54 @@
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+}
+
+version = "${mod_version}+mc${minecraft_version}"
+group = 'mcopt'
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+
+	// GLSL -> SPIR-V -> MSL for the game's shaders. 3.3.1 is the LWJGL that 1.20.1 ships; the jars ride inside the mod.
+	for (m in ['lwjgl-shaderc', 'lwjgl-spvc']) {
+		implementation "org.lwjgl:${m}:3.3.1"
+		include "org.lwjgl:${m}:3.3.1"
+		implementation "org.lwjgl:${m}:3.3.1:natives-macos-arm64"
+		include "org.lwjgl:${m}:3.3.1:natives-macos-arm64"
+	}
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 22 // java.lang.foreign (final in 22) for the Metal bridge
+	options.encoding = 'UTF-8'
+}
+
+processResources {
+	inputs.property 'version', project.version
+	filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+loom {
+	runs {
+		client {
+			vmArgs '--enable-native-access=ALL-UNNAMED'
+		}
+	}
+}
+
+// libmm1201.dylib (src/main/native/mm.m) is built, not committed
+def buildNative = tasks.register('buildNative', Exec) {
+	inputs.file 'src/main/native/mm.m'
+	outputs.file 'src/main/resources/natives/libmm1201.dylib'
+	commandLine './build-native.sh'
+}
+tasks.named('processResources') { dependsOn buildNative }

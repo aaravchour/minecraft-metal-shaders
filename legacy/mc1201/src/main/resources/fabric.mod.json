@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "mcopt-metal-legacy",
+	"version": "${version}",
+	"name": "Metal Shaders (1.20.1)",
+	"description": "Minecraft 1.20.1 on Apple's Metal instead of OpenGL, for Apple Silicon Macs.",
+	"license": "Apache-2.0",
+	"icon": "assets/mcopt-metal-legacy/icon.png",
+	"environment": "client",
+	"mixins": ["mcopt-legacy.mixins.json"],
+	"depends": {
+		"minecraft": "1.20.1",
+		"fabricloader": ">=0.16.0",
+		"java": ">=22"
+	},
+	"breaks": {
+		"sodium": "*",
+		"iris": "*"
+	}
+}
