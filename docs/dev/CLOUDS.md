@@ -272,8 +272,8 @@ Open (next):
 | `metal/src/main/native/mcclouds.m` | Pipelines, bakes (64^3 RGBA8 3D noise, 512^2 RGBA8 weather map; once, on their own command buffer), targets, per-frame encoding on the frame's command buffer, GPU timer, `mc_clouds_over` |
 | `metal/src/main/java/mcopt/metal/shade/clouds/ShadeClouds.java` | Module glue: per frame (from `ShadeFrameUpdater`, after the sky LUT, before the sky pass), weather/wind, params, native render, ShadeResources 12-14, ShadeLook fields; the before-tonemap hook (order 80) for clouds in front of the world |
 | `.../clouds/CloudParams.java` | Pure maths: packs `CloudParams` and the ShadeLook cloud fields (cloud shadow projection, layer, strength, feature bit) |
-| `.../clouds/CloudWeather.java` | The daily weather (pure maths) |
-| `.../clouds/CloudConfig.java` | Flags and preset defaults |
+| `core/src/main/java/mcopt/metal/shade/clouds/CloudWeather.java` | The daily weather (pure maths; shared by every version) |
+| `core/.../clouds/CloudConfig.java` | Flags and preset defaults (shared; the passes' MSL and warm-up are in `ShadeClouds`) |
 | `.../clouds/CloudNative.java` | FFM downcalls to `mc_clouds_*` |
 | `tools/shade/clouds/` | Offline preview without the game: `run.sh png` (real passes over N frames, PNGs per scenario: noon, sunset, dusk, night, rain, storm, daily weather samples...), `run.sh time` (GPU ms per pass at a given output size), `cloudpreview ... stats` (noise histograms) |
 
@@ -285,7 +285,7 @@ Edits to shared files (all small, all behind the module's flags or no-ops when i
 | `native/mcshade.m` | `SHADE_RESOURCES 16` |
 | `ShadeMsl.java` | prelude += `shade_clouds.metal` |
 | `ShadeFrameUpdater.java` | calls `ShadeClouds.update` after `renderSkyLut` |
-| `ShadeSky.java` | `transmittanceAbove(altitudeKm, mu, mie, out)` (public helper: the light the cloud layer gets) |
+| `ShadeSky.java` (`core/`) | `transmittanceAbove(altitudeKm, mu, mie, out)` (public helper: the light the cloud layer gets) |
 | `MetalRenderPass.java` | `drawIndexed`: skips vanilla's `clouds`/`flat_clouds` draw while `ShadeClouds.replacesVanilla()` |
 | `sky.fs.metal` | HDR: `sky = sky * T + S` from `shadeCloudsScreen` (in front of sun, moon, stars; behind everything drawn later) |
 | `sodium_terrain.fs.metal` (PolyForm, header kept) | `ShadeResources& sr` declared for every HDR variant (was water only); `shadow *= shadeCloudShadow(p, sl, sr.cloudShadow)` (sky light > 0.3); `wi.res = &sr` and `shadeGlossy(..., &sr, ...)` for the dome |

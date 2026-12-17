@@ -10,10 +10,12 @@ Objective-C. Most of the Java talks to 26.x game classes that don't exist in 1.2
   `mc_shadow_*`, `mc_clouds_*`, ...) runs on the same command buffer and encoders as the game's own draws.
 - **MSL: shared.** The shade library (`metal/src/main/resources/mcopt/shade/`) is loaded as is.
 - **Java: a shared core, then the rest.** `core/` (repo root) holds the Java that never touches Minecraft: `ShadeOption`,
-  `ShadeLang` and the translation tables, `Live`, `ShadowCascade`. Both mods compile it into their jars and plug in through
-  `ShadeHost` (language, preset, saving the settings; `META-INF/services`). `./gradlew :core:build` compiles it alone, so a
-  game reference fails the build. Still copied from 26.x by `sharedJava` until they're split from the renderer: `ShadeSky`,
-  `Look2`, the clouds' `CloudConfig`/`CloudParams`/`CloudWeather`, `AuroraNights` (via `CloudWeather`), `VlConfig`.
+  `ShadeLang` and the translation tables, `Live`, `ShadowCascade`, `ShadeSky`, `Look2`, the clouds' `CloudConfig` and
+  `CloudWeather` (the day's weather), `AuroraNights`, the light shafts' `VlConfig`. Both mods compile it into their jars and
+  plug in through `ShadeHost` (language, preset and tier, whether shading is on, blocky clouds, saving the settings;
+  `META-INF/services`). `./gradlew :core:build` compiles it alone, so a game reference fails the build. The renderer halves
+  stay per version: the passes' MSL and shader warm-up live in each version's `ShadeClouds`/`ShadeVl`. Still copied from
+  26.x by `sharedJava`: only `CloudParams`, which packs the renderer's own frame and look-buffer layout.
 - **Java: the game-independent half is reused, the game-facing half rewritten.** `ShadeFrame`/`ShadeLook` packing,
   `Live` settings, `ShadeMsl` assembly, cloud/fog/water parameters don't touch Minecraft. Hooks into the 26.x renderer
   (`LevelRenderer`, `GameRenderer`, the pipeline redirect, the draw tap) get 1.20.1 equivalents on top of `MetalGL`.

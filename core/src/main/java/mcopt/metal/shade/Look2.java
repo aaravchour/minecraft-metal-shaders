@@ -59,7 +59,24 @@ public final class Look2 {
 
 	/** Chroma power on a light colour (ShadeLook.gradeLight without the multiplier): luminance kept, the colour deepened by gamma > 1. */
 	public static void chroma(float[] c, float gamma) {
-		ShadeLook.gradeLight(c, gamma, 1f);
+		gradeLight(c, gamma, 1f);
+	}
+
+	/** Chroma power on a light colour: luminance times mul kept, the colour deepened by gamma > 1 (ShadeLook.gradeLight's maths). */
+	public static void gradeLight(float[] c, float gamma, float mul) {
+		float y = luma(c[0], c[1], c[2]);
+		if (y <= 0f) return;
+		float q0 = (float) Math.pow(Math.max(c[0] / y, 0f), gamma), q1 = (float) Math.pow(Math.max(c[1] / y, 0f), gamma), q2 = (float) Math.pow(Math.max(c[2] / y, 0f), gamma);
+		float ql = luma(q0, q1, q2);
+		if (ql <= 0f) return;
+		float s = y * mul / ql;
+		c[0] = q0 * s;
+		c[1] = q1 * s;
+		c[2] = q2 * s;
+	}
+
+	private static float luma(float r, float g, float b) {
+		return 0.2126f * r + 0.7152f * g + 0.0722f * b;
 	}
 
 	/**

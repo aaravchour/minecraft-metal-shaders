@@ -136,7 +136,7 @@ if [ -z "${GI_TIMING_ONLY:-}" ]; then
     # day and night through the filter without a history restart, lamp-lit texels keeping their history and the light
     # followed within 4% or 8 frames; and the moon adds no specks to the night scenes. Each table goes to a file of its own,
     # since side by side the steps run after all of them are written. (quick: the full moon and the dusk table)
-    javac -d "$OUT/weather" "$ROOT/metal/src/main/java/mcopt/metal/shade/ShadeSky.java" "$ROOT/metal/src/main/java/mcopt/metal/shade/ShadeGiSky.java" "$HERE/Weather.java"
+    javac -d "$OUT/weather" "$ROOT/core/src/main/java/mcopt/metal/shade/ShadeSky.java" "$ROOT/metal/src/main/java/mcopt/metal/shade/ShadeGiSky.java" "$HERE/Weather.java"
     for phase in 0 4; do
         full=--full; [ $phase = 0 ] && full=""
         step $full GI_SOLAR_LIGHT="$(java -cp "$OUT/weather" Weather moon $phase)" GI_SOLAR_ONLY=1 GI_TIMING_ONLY=1 "$OUT/check" "$ROOT/metal/src/main/resources/mcopt/shade" 320 compute 2

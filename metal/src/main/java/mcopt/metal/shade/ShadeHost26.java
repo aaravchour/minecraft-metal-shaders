@@ -26,6 +26,21 @@ public final class ShadeHost26 implements ShadeHost {
 	}
 
 	@Override
+	public boolean enabled() {
+		return Shade.ENABLED;
+	}
+
+	@Override
+	public String preset() {
+		return Shade.PRESET;
+	}
+
+	@Override
+	public boolean blockyClouds() {
+		return mcopt.metal.shade.clouds.ShadeClouds.blocky();
+	}
+
+	@Override
 	public int tier() {
 		return Shade.TIER;
 	}

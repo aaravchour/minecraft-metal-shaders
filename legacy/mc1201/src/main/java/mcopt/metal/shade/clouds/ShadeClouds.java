@@ -62,7 +62,7 @@ public final class ShadeClouds {
 
 	/** The passes' MSL (mm_clouds_init). */
 	public static String source() {
-		return CloudConfig.source();
+		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("clouds.metal");
 	}
 
 	/** The layer's base (absolute y) the clouds drew at last, NaN while they don't draw. */

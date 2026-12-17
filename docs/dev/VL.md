@@ -13,7 +13,7 @@ entry is needed. New files are Apache-2.0.
 | `metal/src/main/native/mcvl.m` | Pipelines, VL-resolution targets (private RenderTarget\|ShaderRead RGBA16F, compressible), per-frame encoding |
 | `metal/src/main/native/mcshade.m` | + `mc_shade_bind_render` / `mc_shade_bind_compute`: M1 globals (ShadeFrame 16, shadow map 16 + compare sampler 12, LUT 17) on our own encoders |
 | `metal/src/main/java/mcopt/metal/shade/vl/ShadeVl.java` | CPU side: medium, light colour, strength, canopy smoothing factors, water surface; packs `VlParams`; calls native |
-| `.../vl/VlConfig.java` | Flags (below) |
+| `core/src/main/java/mcopt/metal/shade/vl/VlConfig.java` | Flags (below; shared by every version; the MSL and warm-up are in `ShadeVl`) |
 | `.../vl/VlNative.java` | JNI-free FFM bindings to `mc_vl_*` |
 | `.../vl/mixin/VlGameRendererMixin.java`, `VlMixinPlugin.java`, `resources/mcopt-metal-shade-vl.mixins.json` | Hook H7 on m1: `GameRenderer.renderLevel` INVOKE `render3dHud` (level drawn, main depth intact, hand not yet drawn). Applies only when `VlConfig.ENABLED` |
 | `tools/shade/vlcheck.m` (+ `validate.sh`, `ShadeMslDump.java`) | Compiles `vl.metal` like mcvl.m and builds every pipeline: march, temporal, LDR composite (RGBA8), HDR composite (RGBA16F, One/SourceAlpha), canopy kernel |

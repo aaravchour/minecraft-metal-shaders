@@ -474,7 +474,7 @@ public final class ShadeClouds {
 	}
 
 	private static boolean init(long ctx) {
-		ByteBuffer src = MemoryUtil.memUTF8(CloudConfig.source());
+		ByteBuffer src = MemoryUtil.memUTF8(source());
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			long err = stack.nmalloc(1, ERR);
 			MemoryUtil.memPutByte(err, (byte) 0);
@@ -499,6 +499,29 @@ public final class ShadeClouds {
 			return true;
 		} finally {
 			MemoryUtil.memFree(src);
+		}
+	}
+
+	/** The MSL of the passes (here since core/ took CloudConfig): ShadeMsl.prelude() + clouds.metal (mcclouds.m; validate.sh). */
+	static String source() {
+		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("clouds.metal");
+	}
+
+	/**
+	 * (parallel compile, mcopt.metal.shade.ShadeCompile) ShadeClouds' library and pipelines, made off the render thread and
+	 * released again (mc_clouds_warm: mc_clouds_new's pipelines without its textures and noise bakes): its own setup then
+	 * finds them in Metal's shader cache.
+	 */
+	public static void warmUp(long ctx) {
+		long lib = mcopt.metal.shade.ShadeCompile.library(ctx, source());
+		try {
+			int looks = CloudConfig.stormLooks();
+			int failed = CloudNative.warm(ctx, lib, looks);
+			if (failed != 0) throw new IllegalStateException(failed + " cloud pipelines failed");
+			// (v12-opt) and the specialized march and resolves for the startup settings (ShadeClouds.init builds the same)
+			if (CloudConfig.LEAN_PASSES) CloudNative.warmLean(ctx, lib, CloudConfig.devBits(), CloudConfig.modeBits(), leanStyle(), looks);
+		} finally {
+			mcopt.metal.MetalBridge.release(lib);
 		}
 	}
 }

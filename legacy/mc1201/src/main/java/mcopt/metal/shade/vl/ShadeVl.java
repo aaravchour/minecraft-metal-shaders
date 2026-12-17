@@ -53,7 +53,7 @@ public final class ShadeVl {
 
 	/** The passes' MSL (mm_vl_init). */
 	public static String source() {
-		return VlConfig.source();
+		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("vl.metal");
 	}
 
 	public static String describe() {
@@ -95,7 +95,7 @@ public final class ShadeVl {
 		if (!hasPrevious) resetCanopy = true;
 		hasPrevious = true;
 
-		float minRows = mcopt.metal.shade.Shade.TIER == 0 ? 360f : 540f;
+		float minRows = mcopt.metal.shade.ShadeHost.get().tier() == 0 ? 360f : 540f;
 		float vlScale = VlConfig.scaleLive(VlConfig.ft21() ? VlConfig.SCALE : Math.max(VlConfig.SCALE, Math.min(0.5f, minRows / Math.max(height, 1))));
 		int vw = Math.max(1, Math.round(width * vlScale)), vh = Math.max(1, Math.round(height * vlScale));
 		int lw = vw, lh = vh;

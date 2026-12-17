@@ -1055,15 +1055,7 @@ public final class ShadeLook {
 
 	/** Chroma power: c -> Y * (q^gamma / luma(q^gamma)) * mul, q = c / Y. */
 	static void gradeLight(float[] c, float gamma, float mul) {
-		float y = luma(c[0], c[1], c[2]);
-		if (y <= 0f) return;
-		float q0 = (float) Math.pow(Math.max(c[0] / y, 0f), gamma), q1 = (float) Math.pow(Math.max(c[1] / y, 0f), gamma), q2 = (float) Math.pow(Math.max(c[2] / y, 0f), gamma);
-		float ql = luma(q0, q1, q2);
-		if (ql <= 0f) return;
-		float s = y * mul / ql;
-		c[0] = q0 * s;
-		c[1] = q1 * s;
-		c[2] = q2 * s;
+		Look2.gradeLight(c, gamma, mul);
 	}
 
 	/** Saturation matrix around Rec.709 luma: c' = Y + s (c - Y). */

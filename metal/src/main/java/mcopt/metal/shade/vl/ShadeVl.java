@@ -269,7 +269,7 @@ public final class ShadeVl {
 
 	private static boolean init(long ctx, boolean hdr) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			ByteBuffer source = MemoryUtil.memUTF8(VlConfig.source());
+			ByteBuffer source = MemoryUtil.memUTF8(source());
 			try {
 				long err = stack.ncalloc(1, ERR, 1);
 				mcopt.metal.shade.ShadeRobust.maybeFail("vl"); // M3.3: dev-only injected failure; inert unset
@@ -680,5 +680,26 @@ public final class ShadeVl {
 
 	private static void put(ByteBuffer b, float x, float y, float z, float w) {
 		b.putFloat(x).putFloat(y).putFloat(z).putFloat(w);
+	}
+
+	/** The MSL the passes compile from: ShadeMsl.prelude() (shade_look + shade_common + shade_m2) + vl.metal (mcvl.m; validate.sh). */
+	static String source() {
+		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("vl.metal");
+	}
+
+	/**
+	 * (parallel compile, mcopt.metal.shade.ShadeCompile) ShadeVl's library and pipelines, made off the render thread as
+	 * ShadeVl.init makes them (hdr: the HDR composite) and freed again: its own setup then finds them in Metal's shader cache.
+	 */
+	public static void warmUp(long ctx, boolean hdr) {
+		java.nio.ByteBuffer source = org.lwjgl.system.MemoryUtil.memUTF8(source());
+		try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+			long err = stack.ncalloc(1, 2048, 1);
+			long s = VlNative.create(ctx, org.lwjgl.system.MemoryUtil.memAddress(source), (VlConfig.LOSSY ? 1 : 0) | (hdr ? 2 : 0), err, 2048);
+			if (s == 0) throw new IllegalStateException(org.lwjgl.system.MemoryUtil.memUTF8(err));
+			VlNative.free(s);
+		} finally {
+			org.lwjgl.system.MemoryUtil.memFree(source);
+		}
 	}
 }

@@ -37,18 +37,15 @@ tasks.withType(JavaCompile).configureEach {
 def shared = '../../metal/src/main'
 def sharedJava = tasks.register('sharedJava', Sync) {
 	from("$shared/java") {
-		include 'mcopt/metal/shade/ShadeSky.java',
-			// the clouds' parameters, settings and weather (the 1.20.1 stand-ins for what they read: src/main/java/mcopt/metal)
-			'mcopt/metal/shade/clouds/CloudParams.java', 'mcopt/metal/shade/clouds/CloudConfig.java', 'mcopt/metal/shade/clouds/CloudWeather.java',
-			// the aurora's nights (Aurora1201; core/ once CloudWeather's day table is)
-			'mcopt/metal/shade/dims/AuroraNights.java', 'mcopt/metal/shade/Look2.java',
-			// the light shafts' settings (ShadeVl's 1.20.1 port packs their parameters)
-			'mcopt/metal/shade/vl/VlConfig.java'
+		// the clouds' per-frame buffer: it packs the renderer's frame and look-buffer layout (ShadeFrame, ShadeLook,
+		// ShadeClouds: the 1.20.1 ones in src/main/java/mcopt/metal), so it is the one class still copied, not in core/
+		include 'mcopt/metal/shade/clouds/CloudParams.java'
 	}
 	into layout.buildDirectory.dir('shared/java')
 }
 sourceSets.main.java.srcDir(sharedJava)
-// the shared core (../../core: settings, texts and translations, shadow cascades), as is
+// the shared core (../../core: settings, texts and translations, shadow cascades, the clouds' and light shafts' settings,
+// the day's weather, the sky, Look2, the aurora's nights), as is
 sourceSets.main.java.srcDir('../../core/src/main/java')
 sourceSets.main.resources.srcDir('../../core/src/main/resources')
 

@@ -16,7 +16,7 @@
 package mcopt.metal.shade.clouds;
 
 import mcopt.metal.shade.Live;
-import mcopt.metal.shade.Shade;
+import mcopt.metal.shade.ShadeHost;
 
 /**
  * Volumetric cloud settings (M3, bible E05), read once at startup (system properties or config/mcopt.properties). Free of
@@ -53,13 +53,13 @@ import mcopt.metal.shade.Shade;
  * </ul>
  */
 public final class CloudConfig {
-	private static final int TIER = Shade.TIER;
+	private static final int TIER = ShadeHost.get().tier();
 	/**
 	 * M3.3 master switch (mcopt.shade.clouds.m33, default true): false = every M3.3 change of the clouds off at once, exactly
 	 * M3.2 (mode bits 0, the M3.2 checkerboard defaults); each change also has its own flag (CLOUDS.md M3.3).
 	 */
 	public static final boolean M33 = flag("mcopt.shade.clouds.m33", true);
-	public static final boolean ENABLED = Shade.ENABLED && flag("mcopt.shade.clouds", true) && flag("mcopt.shade.hdr", true)
+	public static final boolean ENABLED = ShadeHost.get().enabled() && flag("mcopt.shade.clouds", true) && flag("mcopt.shade.hdr", true)
 		&& !Boolean.parseBoolean(System.getProperty("mcopt.lod", "false"));
 	// (candidate 8 had balanced and quality at 0.6: Gael finds 60 a better sweet spot than 45. From startup it cost ~3.5 % of FPS on the
 	// standard route (perfc8b.out: 75.7 -> 73 fps, +0.5 ms), so candidate 9 is back to 0.45 / 0.5 by default; 60 is a menu choice)
@@ -162,7 +162,7 @@ public final class CloudConfig {
 	public static float base() {
 		float b = Live.f("mcopt.shade.clouds.base", BASE);
 		// (1.2.9 look pass, Look2 clouds) "Automatic" with the new atmosphere: y 380, not vanilla's height + 8 (Reddit: "too low")
-		if (Float.isNaN(b) && !ShadeClouds.blocky() && mcopt.metal.shade.Look2.k("clouds") > 0f) b = mcopt.metal.shade.Look2.v("cloudBase", 380f, 100f, 2000f);
+		if (Float.isNaN(b) && !ShadeHost.get().blockyClouds() && mcopt.metal.shade.Look2.k("clouds") > 0f) b = mcopt.metal.shade.Look2.v("cloudBase", 380f, 100f, 2000f);
 		return b;
 	}
 
@@ -373,7 +373,7 @@ public final class CloudConfig {
 	 * pipelines warmUp compiles ahead. With the keys at 0 that is none, and no game without them compiles any; a key switched on
 	 * while playing has its pipelines built on the first frame that needs them (mcclouds.m cloudLook).
 	 */
-	static int stormLooks() {
+	public static int stormLooks() {
 		boolean wet = stormDeck() > 0f || stormHorizon() > 0f, cells = stormCells() > 0f;
 		// (the thunder's first seconds can run ahead of the deck's own looks: cells alone, look 2, even with the others on)
 		return (wet ? 1 << 1 : 0) | (cells ? 1 << 2 : 0) | (wet && cells ? 1 << 3 : 0);
@@ -725,13 +725,8 @@ public final class CloudConfig {
 	private CloudConfig() {
 	}
 
-	/** The MSL of the passes: ShadeMsl.prelude() + clouds.metal (mcclouds.m; validate.sh). */
-	public static String source() {
-		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("clouds.metal");
-	}
-
-	static String describe() {
-		return (BLOCKY ? "blocky at start, " : "") + "preset " + Shade.PRESET + ", scale " + SCALE + " (" + CHECKER + "x" + CHECKER + " checkerboard)" + ", " + STEPS + "/" + LIGHT_STEPS + " steps"
+	public static String describe() {
+		return (BLOCKY ? "blocky at start, " : "") + "preset " + ShadeHost.get().preset() + ", scale " + SCALE + " (" + CHECKER + "x" + CHECKER + " checkerboard)" + ", " + STEPS + "/" + LIGHT_STEPS + " steps"
 			+ (SHADOWS ? ", shadows " + SHADOW_STRENGTH : ", no shadows") + (DOME ? ", dome " + DOME_STEPS + " steps" : "") + (CIRRUS ? ", cirrus" : "")
 			+ (LEAN ? "" : ", not lean (M3 passes)");
 	}
@@ -758,23 +753,5 @@ public final class CloudConfig {
 
 	private static int clampInt(int v, int lo, int hi) {
 		return Math.max(lo, Math.min(hi, v));
-	}
-
-	/**
-	 * (parallel compile, mcopt.metal.shade.ShadeCompile) ShadeClouds' library and pipelines, made off the render thread and
-	 * released again (mc_clouds_warm: mc_clouds_new's pipelines without its textures and noise bakes): its own setup then
-	 * finds them in Metal's shader cache.
-	 */
-	public static void warmUp(long ctx) {
-		long lib = mcopt.metal.shade.ShadeCompile.library(ctx, source());
-		try {
-			int looks = stormLooks();
-			int failed = CloudNative.warm(ctx, lib, looks);
-			if (failed != 0) throw new IllegalStateException(failed + " cloud pipelines failed");
-			// (v12-opt) and the specialized march and resolves for the startup settings (ShadeClouds.init builds the same)
-			if (LEAN_PASSES) CloudNative.warmLean(ctx, lib, devBits(), modeBits(), ShadeClouds.leanStyle(), looks);
-		} finally {
-			mcopt.metal.MetalBridge.release(lib);
-		}
 	}
 }

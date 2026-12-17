@@ -19,7 +19,7 @@ import java.util.Iterator;
 import java.util.ServiceLoader;
 
 /**
- * What the shared core (core/: ShadeOption, ShadeLang, Live, ...) asks of the game it runs in: the one place a Minecraft
+ * What the shared core (core/: ShadeOption, ShadeLang, Live, the clouds' and light shafts' settings, ...) asks of the game it runs in: the one place a Minecraft
  * version plugs into it. Each mod names its implementation in META-INF/services/mcopt.metal.shade.ShadeHost (26.x
  * ShadeHost26, 1.20.1 Host1201), found on first use, so no start-up order matters. Without one (a tool run outside the
  * game) the defaults below apply: English, the balanced preset, nothing recorded.
@@ -33,6 +33,21 @@ public interface ShadeHost {
 	/** The running quality preset, 0..3 (performance, balanced, quality, ultra): ShadeOption.tier defaults. */
 	default int tier() {
 		return 1;
+	}
+
+	/** Whether the shading runs at all (26.x Shade.ENABLED): CloudConfig.ENABLED, VlConfig.ENABLED. */
+	default boolean enabled() {
+		return true;
+	}
+
+	/** The running preset's name (performance, balanced, quality, ultra): the settings' start-up log lines. */
+	default String preset() {
+		return "balanced";
+	}
+
+	/** Whether the clouds drawn are the blocky style (ShadeClouds.blocky): CloudConfig.base keeps the blocky layer's height. */
+	default boolean blockyClouds() {
+		return false;
 	}
 
 	/** The text ShadeOption.set stores in the property for key (a mod may need a fresh String instance). */

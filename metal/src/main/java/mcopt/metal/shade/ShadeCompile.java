@@ -242,8 +242,8 @@ public final class ShadeCompile {
 			w.add(Map.entry("dynamic lights", () -> warm(ctx, mcopt.metal.shade.light.DynLightConfig.source(), Pso.kernel("shade_dl_vis"), Pso.kernel("shade_dl_irr"),
 				Pso.kernel("shade_dl_flood"), Pso.kernel("shade_dl_flood_out"))));
 		}
-		if (mcopt.metal.shade.vl.VlConfig.ENABLED) w.add(Map.entry("volumetric light", () -> mcopt.metal.shade.vl.VlConfig.warmUp(ctx, ShadeConfig.HDR)));
-		if (mcopt.metal.shade.clouds.CloudConfig.ENABLED) w.add(Map.entry("clouds", () -> mcopt.metal.shade.clouds.CloudConfig.warmUp(ctx)));
+		if (mcopt.metal.shade.vl.VlConfig.ENABLED) w.add(Map.entry("volumetric light", () -> mcopt.metal.shade.vl.ShadeVl.warmUp(ctx, ShadeConfig.HDR)));
+		if (mcopt.metal.shade.clouds.CloudConfig.ENABLED) w.add(Map.entry("clouds", () -> mcopt.metal.shade.clouds.ShadeClouds.warmUp(ctx)));
 		if (mcopt.metal.shade.water.ShadeWater.ON && (mcopt.metal.shade.water.ShadeWater.SSR || mcopt.metal.shade.water.ShadeWater.BAKE)) {
 			// ShadeWater.ready (coarse depth) and bake (waves, ripples)
 			List<Pso> water = new ArrayList<>();

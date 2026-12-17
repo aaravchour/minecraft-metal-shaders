@@ -16,7 +16,7 @@
 package mcopt.metal.shade.vl;
 
 import mcopt.metal.shade.Live;
-import mcopt.metal.shade.Shade;
+import mcopt.metal.shade.ShadeHost;
 
 /**
  * Volumetric light settings (read once at startup; any of them can also go in config/mcopt.properties). Free of game types:
@@ -77,9 +77,9 @@ import mcopt.metal.shade.Shade;
  * </ul>
  */
 public final class VlConfig {
-	public static final boolean ENABLED = Shade.ENABLED && Boolean.parseBoolean(System.getProperty("mcopt.shade.vl", "true"));
-	public static final String PRESET = Shade.PRESET;
-	private static final int TIER = Shade.TIER;
+	public static final boolean ENABLED = ShadeHost.get().enabled() && Boolean.parseBoolean(System.getProperty("mcopt.shade.vl", "true"));
+	public static final String PRESET = ShadeHost.get().preset();
+	private static final int TIER = ShadeHost.get().tier();
 	public static final float SCALE = clamp(floatProperty("mcopt.shade.vl.scale", new float[] {0.25f, 0.33f, 0.5f, 0.5f}[TIER]), 0.125f, 1f);
 	public static final int STEPS = Math.max(4, Math.min(64, Integer.getInteger("mcopt.shade.vl.steps", new int[] {8, 12, 16, 24}[TIER])));
 	/** Canopy-mist samples (its own linear march over the first ~40 blocks, where the shafts under trees are): P 5, B 8, Q 10, U 12. */
@@ -173,11 +173,6 @@ public final class VlConfig {
 		return Live.f("mcopt.shade.user.underwaterRays", 1f, 0f, 2f);
 	}
 
-	/** The MSL the passes compile from: ShadeMsl.prelude() (shade_look + shade_common + shade_m2) + vl.metal (mcvl.m; validate.sh). */
-	public static String source() {
-		return mcopt.metal.shade.ShadeMsl.prelude() + "\n" + mcopt.metal.shade.ShadeMsl.resource("vl.metal");
-	}
-
 	/**
 	 * M3.3, read every frame (bench A/B in one session): mcopt.shade.vl.sunsetRays, the gain of the sky's dark crepuscular rays over
 	 * the open sky (vl.metal weights it by the pixel's own cloud transmittance squared) in the golden hour while the sunset art
@@ -233,24 +228,8 @@ public final class VlConfig {
 		return Math.max(lo, Math.min(hi, v));
 	}
 
-	static String describe() {
+	public static String describe() {
 		return "preset " + PRESET + ", scale " + SCALE + ", " + STEPS + " steps + " + NEAR_STEPS + " near + " + SS_TAPS + " screen taps, " + (int) DIST + " blocks"
 			+ (FOLD ? "" : ", no fold") + (TEMPORAL ? (STILL > 0f ? ", still " + STILL : "") + (BOX3 ? "" : ", plus box") + (HIST_DEPTH ? "" : ", bilinear history") + (CREP_SMOOTH ? ", per-texel taps" : "") + (NEAR_DITHER ? "" : ", frame-jittered mist steps") + (WATER_DITHER ? "" : ", frame-jittered water steps") : ", no temporal") + (LOSSY ? ", lossy" : "") + (DEBUG != 0 ? ", debug " + DEBUG : "");
-	}
-
-	/**
-	 * (parallel compile, mcopt.metal.shade.ShadeCompile) ShadeVl's library and pipelines, made off the render thread as
-	 * ShadeVl.init makes them (hdr: the HDR composite) and freed again: its own setup then finds them in Metal's shader cache.
-	 */
-	public static void warmUp(long ctx, boolean hdr) {
-		java.nio.ByteBuffer source = org.lwjgl.system.MemoryUtil.memUTF8(source());
-		try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
-			long err = stack.ncalloc(1, 2048, 1);
-			long s = VlNative.create(ctx, org.lwjgl.system.MemoryUtil.memAddress(source), (LOSSY ? 1 : 0) | (hdr ? 2 : 0), err, 2048);
-			if (s == 0) throw new IllegalStateException(org.lwjgl.system.MemoryUtil.memUTF8(err));
-			VlNative.free(s);
-		} finally {
-			org.lwjgl.system.MemoryUtil.memFree(source);
-		}
 	}
 }
